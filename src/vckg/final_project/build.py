@@ -152,7 +152,7 @@ def build(er: Path = ER, out_root: Path = OUT, random_trials: int = 20) -> dict:
             continue
         exclusion_key = (row["qa_tier"], row["edge_id"])
         if exclusion_key in exclusions:
-            excluded["AI_SCREENED_EVIDENCE_MISMATCH"] += 1
+            excluded["SCREENED_EVIDENCE_MISMATCH"] += 1
             applied_exclusions.add(exclusion_key)
             continue
         if any(is_generic_entity(nodes[row[f"{side}_id"]]["name"])
@@ -208,7 +208,7 @@ def build(er: Path = ER, out_root: Path = OUT, random_trials: int = 20) -> dict:
               "relation_types": len({r["relation_type"] for r in selected.values()}),
               "excluded_nonofficial_evidence_rows": dict(excluded), "analysis": metrics,
               "screened_exclusions_applied": len(applied_exclusions), "exclusions_sha256": exclusions_digest,
-              "policy": "Only LEGACY_OFFICIAL/QA_PASS with FACT/HISTORICAL/ENDED and canonical grounded endpoints; generic or truncated names and AI-screened evidence mismatches excluded. AI QA outcomes are not gold accuracy."}
+              "policy": "Only LEGACY_OFFICIAL/QA_PASS with FACT/HISTORICAL/ENDED and canonical grounded endpoints; generic or truncated names and screened evidence mismatches excluded. Automatic QA outcomes are not gold accuracy."}
     (out / "metrics.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
     (out_root / "LATEST.txt").write_text(snapshot_id, encoding="utf-8")
     OUT.mkdir(parents=True, exist_ok=True)

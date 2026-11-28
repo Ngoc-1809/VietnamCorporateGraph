@@ -233,8 +233,8 @@ def job_lock(job_dir: Path, name: str = "worker.lock"):
 
 
 # ------------------------------------------------------------------------------------------------ staging graph / QA
-def edge_key(subject: str, predicate: str, obj: str, status: str, vf: str = "", vt: str = "") -> str:
-    return hashlib.sha1("|".join([subject, predicate, obj, status, vf or "", vt or ""]).encode()).hexdigest()[:16]
+def edge_key(subject: str, predicate: str, obj: str, status: str, vf: str = "", vt: str = "", decision: str = "") -> str:
+    return hashlib.sha1("|".join([subject, predicate, obj, status, vf or "", vt or "", decision]).encode()).hexdigest()[:16]
 
 
 def build_staging(store: JobStore, rows: list[dict], info: dict, arts_url: dict) -> dict:
@@ -246,19 +246,19 @@ def build_staging(store: JobStore, rows: list[dict], info: dict, arts_url: dict)
         used_validated: set[str] = set()
         for r in sorted(rows, key=lambda r: json.dumps(r["key"])):
             s, _, o, st = r["key"]
-            ek = edge_key(s, r["predicate"], o, st)
             h = r["hybrid"]
+            ek = edge_key(s, r["predicate"], o, st, decision=h["decision"])
             cur = store.db.execute("INSERT OR IGNORE INTO staging_edges VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)",
                                    (ek, s, info.get(s, {}).get("name", r["subject"]), info.get(s, {}).get("type"), r["predicate"], o, info.get(o, {}).get("name", r["object"]),
                                     info.get(o, {}).get("type"), st, "", "", h["decision"], h["quarantine_class"], r["discovery_method"], h["agreement"], len(r["evidence_all"])))
             if not cur.rowcount:
                 dup += 1
-                continue
             for e in r["evidence_all"]:
                 store.db.execute("INSERT OR IGNORE INTO staging_evidence VALUES(?,?,?,?,?,?,?)",
                                  (ek, e["article_id"], e["evidence_start"], e["evidence_end"], e["evidence_text"], arts_url.get(e["article_id"], ""), e["method"]))
             if h["decision"] in ("PASS", "AUTO_CORRECT"):
                 used_validated.update((s, o))
+        store.db.execute("UPDATE staging_edges SET n_evidence=(SELECT COUNT(*) FROM staging_evidence WHERE staging_evidence.edge_key=staging_edges.edge_key)")
         ents = {x for r in rows for x in (r["key"][0], r["key"][2])}
         for eid in sorted(ents):
             i = info.get(eid, {})

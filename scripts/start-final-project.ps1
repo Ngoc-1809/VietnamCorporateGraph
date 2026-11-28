@@ -5,6 +5,11 @@ Set-Location -LiteralPath $projectRoot
 . "$projectRoot\scripts\enter-project.ps1"
 & "$projectRoot\scripts\verify-storage.ps1"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+$snapshot = (Get-Content 'data\final_project\ACTIVE.txt' -Raw).Trim()
+if (-not (Test-Path -LiteralPath (Join-Path $snapshot 'derived\unified.sqlite'))) {
+    uv run python -m vckg.final_project.unified $snapshot
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
 if (-not $NoNeo4j) {
     & "$projectRoot\scripts\start-neo4j.ps1"
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

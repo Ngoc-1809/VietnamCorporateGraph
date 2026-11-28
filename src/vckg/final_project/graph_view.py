@@ -7,23 +7,33 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-GraphMode = Literal["passed", "quarantine"]
+from vckg.final_project.display_aggregate import passed_view
+from vckg.final_project.unified import derived_dir
+
+GraphMode = Literal["passed", "quarantine", "unified"]
 
 
 @lru_cache(maxsize=6)
 def load_graph(snapshot: str, mode: GraphMode) -> tuple[dict[str, dict], list[dict]]:
     """Cache only graph metadata; evidence text is loaded on demand."""
-    path = Path(snapshot) / ("profile.sqlite" if mode == "passed" else "quarantine.sqlite")
+    path = (derived_dir(Path(snapshot)) / "unified.sqlite" if mode == "unified" else
+            Path(snapshot) / ("profile.sqlite" if mode == "passed" else "quarantine.sqlite"))
     connection = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)
     connection.row_factory = sqlite3.Row
     try:
         nodes = {row["node_id"]: dict(row) for row in connection.execute(
             "SELECT node_id,name,entity_type,identity_status,degree,pagerank,community,component,core_number "
             "FROM nodes")}
-        where = " WHERE endpoint_quality='ELIGIBLE'" if mode == "quarantine" else ""
-        edges = [dict(row) for row in connection.execute(
-            "SELECT edge_uid,subject_id,object_id,predicate,factual_status,article_count,evidence_count "
-            "FROM edges" + where)]
+        if mode == "passed":
+            edges = [dict(row) for row in passed_view(snapshot).edges.values()]
+        elif mode == "quarantine":
+            edges = [dict(row) for row in connection.execute(
+                "SELECT edge_uid,subject_id,object_id,predicate,factual_status,article_count,evidence_count "
+                "FROM edges WHERE endpoint_quality='ELIGIBLE'")]
+        else:
+            edges = [dict(row) for row in connection.execute(
+                "SELECT edge_uid,subject_id,object_id,predicate,factual_status,article_count,evidence_count "
+                "FROM edges")]
     finally:
         connection.close()
     return nodes, edges
@@ -52,6 +62,28 @@ def options(snapshot: str, mode: GraphMode) -> dict:
     return {"mode": mode, "types": dict(sorted(Counter(node["entity_type"] for node in nodes.values()).items())),
             "predicates": dict(sorted(Counter(edge["predicate"] for edge in edges).items())),
             "eligible_edges": len(edges), "all_nodes": len(nodes)}
+
+
+def communities(snapshot: str, mode: GraphMode, predicates: tuple[str, ...] = (),
+                types: tuple[str, ...] = (), min_incident_edges: int = 1,
+                query: str = "", limit: int = 20, offset: int = 0) -> dict:
+    """List every filtered community so the overview's 'other' group remains navigable."""
+    nodes, edges, _degree = filtered_graph(snapshot, mode, predicates, types, min_incident_edges)
+    members: Counter = Counter(node["community"] for node in nodes.values())
+    internal: Counter = Counter()
+    for edge in edges:
+        source = nodes[edge["subject_id"]]["community"]
+        target = nodes[edge["object_id"]]["community"]
+        if source == target:
+            internal[source] += 1
+    needle = query.strip().lower()
+    rows = [{"id": key, "name": f"Cộng đồng {key}", "node_count": count,
+             "edge_count": internal[key]}
+            for key, count in members.items() if not needle or needle in str(key)
+            or needle in f"cộng đồng {key}"]
+    rows.sort(key=lambda row: (-row["node_count"], row["id"]))
+    return {"mode": mode, "total": len(rows), "limit": limit, "offset": offset,
+            "communities": rows[offset:offset + limit]}
 
 
 def _node_payload(key: str, node: dict, degree: Counter) -> dict:
@@ -89,16 +121,23 @@ def overview(snapshot: str, mode: GraphMode, predicates: tuple[str, ...] = (),
             internal[source] += 1
         else:
             links[tuple(sorted((source, target)))] += 1
+    # Show the strongest links touching each visible group; the full link count remains in metadata.
+    strongest: set[tuple[str, str]] = set()
+    for group in sizes:
+        incident = sorted(((pair, weight) for pair, weight in links.items() if group in pair),
+                          key=lambda item: (-item[1], item[0]))
+        strongest.update(pair for pair, _weight in incident[:2])
     groups = [{"id": key, "name": "Các cộng đồng khác" if key == "community:other" else
                f"Cộng đồng {key.split(':')[1]}", "member_count": value,
                "internal_edges": internal[key], "community_id": None if key == "community:other" else
                int(key.split(":")[1])} for key, value in sorted(sizes.items(), key=lambda item: (-item[1], item[0]))]
     return {"mode": mode, "view": "overview", "snapshot": Path(snapshot).name,
             "nodes": groups, "edges": [{"uid": f"{a}|{b}", "source": a, "target": b, "weight": count}
-                                      for (a, b), count in sorted(links.items())],
+                                      for (a, b), count in sorted(links.items()) if (a, b) in strongest],
             "counts": {"filtered_nodes": len(nodes), "filtered_edges": len(edges),
                        "total_communities": len(members), "shown_communities": len(selected),
-                       "other_communities": len(members) - len(selected)}}
+                       "other_communities": len(members) - len(selected),
+                       "shown_links": len(strongest), "total_links": len(links)}}
 
 
 def _priority(edge: dict, degree: Counter, depth: dict[str, int] | None = None) -> tuple:

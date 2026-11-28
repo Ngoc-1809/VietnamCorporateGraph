@@ -171,7 +171,7 @@ def test_failures_are_isolated_tracked_separately_and_shortfall_is_reported(env)
 def test_uncleared_publishers_and_bad_limits_are_refused(env):
     with pytest.raises(SystemExit):
         acq.Acquirer(env / "c", max_new=5, compliance=COMP, sources=["vneconomy", "baodautu"], staging_db=env / "staging.sqlite")
-    for kw in ({"max_new": 30001}, {"max_new": 0}, {"min_delay": 1.0}):
+    for kw in ({"max_new": acq.MAX_NEW_CEILING + 1}, {"max_new": 0}, {"min_delay": 1.0}):
         with pytest.raises(SystemExit):
             acq.Acquirer(env / "c", compliance=COMP, staging_db=env / "staging.sqlite", **{"max_new": 5, **kw})
     a = acq.Acquirer(env / "c", max_new=5, compliance=COMP, sources=["cafef", "vneconomy"], staging_db=env / "staging.sqlite")
@@ -223,3 +223,11 @@ def test_spacing_audit_only_looks_at_requests_of_the_current_run(env):
     (env / "camp" / "http_vietstock.jsonl").write_text("\n".join(json.dumps(r) for r in old), encoding="utf-8")
     a = acquirer(env, 2, sources=["vietstock"], audit_every=1)
     assert a.started_wall > datetime(2026, 6, 1).timestamp() and a.run() == 0
+
+
+def test_discovery_log_may_repeat_source_keyword(env):
+    """Discovery feed events carry their own `source`; the acquirer's log wrapper must not crash on it."""
+    a = acq.Acquirer(env / "c", max_new=5, compliance=COMP, sources=["cafef"], staging_db=env / "staging.sqlite")
+    log = lambda **k: a._event(**{"source": "cafef", **k})
+    log(event="feeds", source="cafef", entries=1, new=0)
+    assert "feeds" in (env / "c" / "acquire_events.jsonl").read_text(encoding="utf-8")

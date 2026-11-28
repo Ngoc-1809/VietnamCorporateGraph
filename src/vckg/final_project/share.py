@@ -13,11 +13,17 @@ from contextlib import closing
 from pathlib import Path
 
 from vckg.final_project.build import OUT
+from vckg.final_project.unified import build as build_unified
+from vckg.final_project.unified import derived_dir
 
 DATABASES = ("profile.sqlite", "quarantine.sqlite")
 METADATA = ("metrics.json", "quarantine_metrics.json", "modes.json")
 REQUIRED = (*DATABASES, *METADATA)
-MANIFEST_VERSION = 1
+# The displayed graph (after evidence gate, precision filter and merge) lives only in derived/unified.sqlite; ship it so
+# the receiver sees exactly the same graph instead of a unified graph rebuilt from the two source databases.
+OPTIONAL = ("derived/unified.sqlite", "derived/unified_metrics.json")
+MANIFEST_VERSION = 2
+SUPPORTED_VERSIONS = (1, 2)
 
 
 def _digest(path: Path) -> str:
@@ -59,23 +65,27 @@ def export_snapshot(snapshot: Path, archive: Path) -> dict:
     archive.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="vckg-share-", dir=archive.parent) as scratch:
         staging = Path(scratch)
-        for name in DATABASES:
+        present = [name for name in OPTIONAL if (snapshot / name).is_file()]
+        (staging / "derived").mkdir()
+        for name in (*DATABASES, *(n for n in present if n.endswith(".sqlite"))):
             source = snapshot / name
             with closing(sqlite3.connect(f"file:{source.as_posix()}?mode=ro", uri=True)) as src, \
                     closing(sqlite3.connect(staging / name)) as dst:
                 src.backup(dst)
-        for name in METADATA:
+        for name in (*METADATA, *(n for n in present if not n.endswith(".sqlite"))):
             shutil.copy2(snapshot / name, staging / name)
         counts = _validate_snapshot(staging)
+        files = (*REQUIRED, *present)
         manifest = {"format": "vckg-final-project-sqlite", "version": MANIFEST_VERSION,
                     "source_snapshot": snapshot.name, "counts": counts,
+                    "unified_counts": _counts(staging / OPTIONAL[0]) if OPTIONAL[0] in present else None,
                     "files": {name: {"sha256": _digest(staging / name),
-                                     "bytes": (staging / name).stat().st_size} for name in REQUIRED}}
+                                     "bytes": (staging / name).stat().st_size} for name in files}}
         temporary_zip = staging / "archive.zip"
         with zipfile.ZipFile(temporary_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6,
                              allowZip64=True) as bundle:
             bundle.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
-            for name in REQUIRED:
+            for name in files:
                 bundle.write(staging / name, f"snapshot/{name}")
         with zipfile.ZipFile(temporary_zip) as bundle:
             if bundle.testzip() is not None:
@@ -89,14 +99,15 @@ def install_snapshot(archive: Path, output_root: Path = OUT) -> dict:
     """Verify archive paths and content before selecting the installed snapshot."""
     output_root.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(archive) as bundle:
-        expected_paths = {"manifest.json", *(f"snapshot/{name}" for name in REQUIRED)}
+        manifest = json.loads(bundle.read("manifest.json")) if "manifest.json" in bundle.namelist() else {}
+        if manifest.get("format") != "vckg-final-project-sqlite" or manifest.get("version") not in SUPPORTED_VERSIONS:
+            raise ValueError("Unsupported VCKG snapshot archive")
+        files = set(manifest.get("files", {}))
+        if not set(REQUIRED) <= files <= set(REQUIRED) | set(OPTIONAL):
+            raise ValueError("Manifest does not match required files")
+        expected_paths = {"manifest.json", *(f"snapshot/{name}" for name in files)}
         if set(bundle.namelist()) != expected_paths:
             raise ValueError("Archive has missing or unexpected paths")
-        manifest = json.loads(bundle.read("manifest.json"))
-        if (manifest.get("format"), manifest.get("version")) != ("vckg-final-project-sqlite", MANIFEST_VERSION):
-            raise ValueError("Unsupported VCKG snapshot archive")
-        if set(manifest.get("files", {})) != set(REQUIRED):
-            raise ValueError("Manifest does not match required files")
         source_name = manifest.get("source_snapshot", "")
         if not source_name or Path(source_name).name != source_name or any(c in source_name for c in "\\/:"):
             raise ValueError("Invalid snapshot name")
@@ -109,7 +120,7 @@ def install_snapshot(archive: Path, output_root: Path = OUT) -> dict:
         else:
             with tempfile.TemporaryDirectory(prefix="vckg-import-", dir=output_root) as scratch:
                 staging = Path(scratch) / "snapshot"
-                staging.mkdir()
+                (staging / "derived").mkdir(parents=True)
                 for name, details in manifest["files"].items():
                     with bundle.open(f"snapshot/{name}") as source, (staging / name).open("wb") as dest:
                         shutil.copyfileobj(source, dest)
@@ -120,7 +131,11 @@ def install_snapshot(archive: Path, output_root: Path = OUT) -> dict:
                 counts = _validate_snapshot(staging)
                 if counts != manifest["counts"]:
                     raise ValueError("Database row counts do not match manifest")
+                if manifest.get("unified_counts") and _counts(staging / OPTIONAL[0]) != manifest["unified_counts"]:
+                    raise ValueError("Unified graph row counts do not match manifest")
                 staging.rename(target)
+    if not (derived_dir(target) / "unified.sqlite").exists():
+        build_unified(target)
     active = output_root / "ACTIVE.txt"
     pending = output_root / "ACTIVE.txt.tmp"
     pending.write_text(str(target.resolve()), encoding="utf-8")

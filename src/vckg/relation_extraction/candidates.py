@@ -14,6 +14,7 @@ from pathlib import Path
 import yaml
 
 from vckg.models import EntityType, FactualStatus, Mention, RelationCandidate, Sentence
+from vckg.ner.scope import classify_scope
 from vckg.relation_extraction.modality import detect_modality
 
 OPEN, CLOSE = "\ue000", "\ue001"
@@ -149,7 +150,7 @@ def generate_candidates(sentences: list[Sentence], mentions: list[Mention], rela
             last_owns_obj = (o_m, sent)
 
     for sent in sentences:
-        ms = sorted((m for m in by.get(sent.index, []) if not m.linking_method.startswith("out_of_scope")), key=lambda x: x.start)
+        ms = sorted((m for m in by.get(sent.index, []) if not m.linking_method.startswith("out_of_scope") and classify_scope(m)[0]), key=lambda x: x.start)
         heads = [m for m in ms if m.alias_of is None]  # out-of-scope spans (HDQT, indices, generic nouns) stay as plain text
         aliases = [m for m in ms if m.alias_of is not None]
         if not heads:

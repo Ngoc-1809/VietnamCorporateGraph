@@ -14,7 +14,7 @@ from vckg.entity_linking.normalize import normalize_name
 from vckg.entity_resolution.core import fold1
 from vckg.preprocessing.text import split_sentences
 
-VERSION = "q-aggregate-v1"
+VERSION = "q-aggregate-v5"
 ROLE_CUES = {
     "CEO_OF": re.compile(r"\b(?:tong giam doc|giam doc dieu hanh|ceo)\b"),
     "CHAIR_OF": re.compile(r"\bchu tich(?:\s+(?:hdqt|hoi dong quan tri))?\b"),
@@ -73,6 +73,97 @@ def role_anchor(row: dict, nodes: dict[str, dict]) -> bool:
     return _role_sentence(row, nodes) is not None
 
 
+def _direct_role_org(row: dict, nodes: dict[str, dict]) -> bool:
+    """Require the role title to attach to this org, not a nearby ticker/place."""
+    cue = ROLE_CUES.get(row["relation_type"])
+    if cue is None:
+        return False
+    person = nodes[row["subject_id"]]["name"]
+    org = nodes[row["object_id"]]["name"]
+    if len(normalize_name(person, is_person=True).split()) < 3:
+        return False
+    for part in split_sentences(row["evidence_text"]):
+        sentence = part.text
+        plain = fold1(sentence)
+        people, orgs = _positions(plain, person), _positions(plain, org)
+        for role in cue.finditer(plain):
+            if row["relation_type"] in {"CHAIR_OF", "CEO_OF"} and re.search(
+                    r"\bpho\s+$", plain[max(0, role.start() - 12):role.start()]):
+                continue
+            person_local = any(
+                (start >= role.end() and start - role.end() <= 95
+                 and not re.search(r"[,;:.!?]", plain[role.end():start]))
+                or (end <= role.start() and role.start() - end <= 65
+                    and not re.search(r"[;.!?]", plain[end:role.start()]))
+                for start, end in people)
+            if not person_local:
+                continue
+            for start, end in orgs:
+                if start >= role.end():
+                    gap = plain[role.end():start]
+                    if len(gap) > 25 or re.search(
+                            r"\b(?:hose|hnx|upcom|ma|co phieu|ubnd|hdnd|uy ban nhan dan|"
+                            r"hoi dong nhan dan|cong an|tinh|thanh pho)\b", gap):
+                        continue
+                    # "FPT Software" and "FLC Stone" are longer names, not FPT/FLC.
+                    following = re.match(r"\s+([A-ZĐ][\wÀ-ỹ]*)", sentence[end:])
+                    if following and not any(person_start == end + following.start(1)
+                                             for person_start, _ in people):
+                        continue
+                elif end <= role.start():
+                    gap = plain[end:role.start()]
+                    if len(gap) > 25 or re.search(r"[;.!?]", gap):
+                        continue
+                else:
+                    continue
+                return True
+    return False
+
+
+def resolve_role_org_aliases(rows: list[tuple[dict, dict]],
+                             nodes: dict[str, dict]) -> tuple[list[tuple[dict, dict]], list[dict]]:
+    """Link an unresolved organization mention only to one exact named candidate.
+
+    This is a Quarantine display overlay. A full person name, role cue and the
+    organization spelling must occur in one evidence sentence. QA tiers stay intact.
+    """
+    named: dict[str, set[str]] = defaultdict(set)
+    for node_id, node in nodes.items():
+        if (node["entity_type"] in {"ORGANIZATION", "BANK"}
+                and node["identity_status"] in {"VERIFIED", "EXTERNAL_VERIFIED",
+                                                "ARTICLE_GROUNDED", "PROVISIONAL"}
+                and not is_generic_entity(node["name"])):
+            named[fold1(node["name"])].add(node_id)
+    resolved: list[tuple[dict, dict]] = []
+    audit: list[dict] = []
+    for original, row in rows:
+        old_id = row["object_id"]
+        old = nodes.get(old_id)
+        matches = named.get(fold1(old["name"]), set()) if old else set()
+        if (row["relation_type"] not in ROLE_CUES or old is None
+                or old["entity_type"] != "UNRESOLVED_TEXT" or len(matches) != 1
+                or not _direct_role_org(row, nodes)):
+            resolved.append((original, row))
+            continue
+        new_id = next(iter(matches))
+        if new_id == row["subject_id"]:
+            resolved.append((original, row))
+            continue
+        changed = dict(row)
+        changed.update(object_id=new_id, object_name=nodes[new_id]["name"],
+                       object_identity_status=nodes[new_id]["identity_status"],
+                       object_type=nodes[new_id]["entity_type"],
+                       _repair_method="EXACT_NAMED_ORG_ROLE_QUARANTINE")
+        resolved.append((original, changed))
+        audit.append({"source_edge_uid": original["qa_tier"] + ":" + original["edge_id"],
+                      "prepared_edge_uid": row["qa_tier"] + ":" + row["edge_id"],
+                      "article_id": row["article_id"], "source_url": row["source_url"],
+                      "old_node_id": old_id, "new_node_id": new_id,
+                      "name": old["name"], "relation_type": row["relation_type"],
+                      "evidence_text": row["evidence_text"]})
+    return resolved, audit
+
+
 def status_for_role(row: dict, nodes: dict[str, dict]) -> tuple[str, str]:
     """Correct only PLANNED leaked from another event after a present-tense title."""
     if row["factual_status"] != "PLANNED":
@@ -97,34 +188,44 @@ def person_overlay(rows: list[dict], nodes: dict[str, dict]) -> tuple[dict[str, 
 
     The Q-only ID is an exploratory profile key; original person IDs remain in the audit map.
     """
-    anchors: dict[str, set[str]] = defaultdict(set)
-    roles: dict[str, set[str]] = defaultdict(set)
-    articles: dict[str, set[str]] = defaultdict(set)
+    roles: dict[tuple[str, str], set[str]] = defaultdict(set)
+    articles: dict[tuple[str, str], set[str]] = defaultdict(set)
     for row in rows:
         person_id, org_id = row["subject_id"], row["object_id"]
         if person_id not in nodes or org_id not in nodes or not role_anchor(row, nodes):
             continue
         org = nodes[org_id]
         if (org["entity_type"] not in {"ORGANIZATION", "BANK"}
-                or org["identity_status"] not in {"VERIFIED", "EXTERNAL_VERIFIED", "ARTICLE_GROUNDED"}
+                or org["identity_status"] not in {"VERIFIED", "EXTERNAL_VERIFIED", "ARTICLE_GROUNDED",
+                                                   "PROVISIONAL"}
                 or is_generic_entity(org["name"])):
             continue
         name = normalize_name(nodes[person_id]["name"], is_person=True)
         if len(name.split()) < 3:
             continue
-        anchors[person_id].add(org_id)
-        roles[person_id].add(row["relation_type"])
-        articles[person_id].add(row["article_id"])
+        roles[(person_id, org_id)].add(row["relation_type"])
+        articles[(person_id, org_id)].add(row["article_id"])
     groups: dict[tuple[str, str], set[str]] = defaultdict(set)
-    for person_id, orgs in anchors.items():
-        if len(orgs) == 1:
-            groups[(normalize_name(nodes[person_id]["name"], is_person=True), next(iter(orgs)))].add(person_id)
+    for person_id, org_id in roles:
+        groups[(normalize_name(nodes[person_id]["name"], is_person=True), org_id)].add(person_id)
+    eligible: dict[tuple[str, str], set[str]] = {}
+    for (name, org_id), members in groups.items():
+        if (len(members) >= 2
+                and len(set().union(*(articles[(member, org_id)] for member in members))) >= 2
+                and set.intersection(*(roles[(member, org_id)] for member in members))):
+            eligible[(name, org_id)] = members
+    memberships: dict[str, set[tuple[str, str]]] = defaultdict(set)
+    for key, members in eligible.items():
+        for member in members:
+            memberships[member].add(key)
     mapping: dict[str, str] = {}
     audit: dict[str, dict] = {}
-    for (name, org_id), members in sorted(groups.items()):
-        if len(members) < 2 or len(set().union(*(articles[m] for m in members))) < 2:
+    for (name, org_id), candidates in sorted(eligible.items()):
+        members = {member for member in candidates if len(memberships[member]) == 1}
+        if (len(members) < 2
+                or len(set().union(*(articles[(member, org_id)] for member in members))) < 2):
             continue
-        common_roles = set.intersection(*(roles[m] for m in members))
+        common_roles = set.intersection(*(roles[(member, org_id)] for member in members))
         if not common_roles:
             continue
         canonical = "qperson:" + hashlib.sha1(f"{name}|{org_id}".encode()).hexdigest()[:18]
@@ -135,7 +236,7 @@ def person_overlay(rows: list[dict], nodes: dict[str, dict]) -> tuple[dict[str, 
         mapping.update({member: canonical for member in members})
         audit[canonical] = {"name": nodes[canonical]["name"], "anchor_org_id": org_id,
                             "roles": sorted(common_roles), "source_node_ids": sorted(members),
-                            "article_count": len(set().union(*(articles[m] for m in members)))}
+                            "article_count": len(set().union(*(articles[(member, org_id)] for member in members)))}
     return mapping, audit
 
 

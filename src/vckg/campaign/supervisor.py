@@ -93,14 +93,16 @@ class Supervisor:
         self.status: Status | None = None
         self.neo4j_blocker: str | None = None
         self.neo4j_last_chunks = 0
+        self.neo4j_last_attempt_at = 0.0
         self.last_kpi_log = 0.0
         self.last_summary = 0
         self.start_time = time.time()
 
     # ------------------------------------------------------------------ children
     def _commands(self) -> dict[str, str]:
-        return {"acquire": f". .\\scripts\\enter-project.ps1; uv run python -m vckg.campaign.acquire run --campaign-dir {self.dir} --max-new {self.max_articles} --min-delay {self.min_delay}; exit $LASTEXITCODE",
-                "process": f". .\\scripts\\enter-project.ps1; uv run python -m vckg.campaign.process run --campaign-dir {self.dir} --chunk-size {self.chunk_size} --qwen-budget {self.budget}; exit $LASTEXITCODE"}
+        preflight = ". .\\scripts\\enter-project.ps1; .\\scripts\\verify-storage.ps1; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; "
+        return {"acquire": f"{preflight}uv run python -m vckg.campaign.acquire run --campaign-dir {self.dir} --max-new {self.max_articles} --min-delay {self.min_delay}; exit $LASTEXITCODE",
+                "process": f"{preflight}uv run python -m vckg.campaign.process run --campaign-dir {self.dir} --chunk-size {self.chunk_size} --qwen-budget {self.budget}; exit $LASTEXITCODE"}
 
     def child(self, which: str) -> dict:
         st = read_json(self.dir / f"{which}_status.json")
@@ -233,11 +235,14 @@ class Supervisor:
 
     # ------------------------------------------------------------------ neo4j
     def maybe_neo4j(self, chunks_finished: int, final: bool = False) -> None:
-        if not self.neo4j or (self.neo4j_blocker and not final):
+        if not self.neo4j:
             return
         if not final and chunks_finished - self.neo4j_last_chunks < self.neo4j_every:
             return
+        if not final and self.neo4j_blocker and time.time() - self.neo4j_last_attempt_at < 1800:
+            return
         self.neo4j_last_chunks = chunks_finished
+        self.neo4j_last_attempt_at = time.time()
         try:
             if self.neo4j_fn:
                 res = self.neo4j_fn()

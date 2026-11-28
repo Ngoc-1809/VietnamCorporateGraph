@@ -1,0 +1,58 @@
+{
+  "snapshot": "20261129-wave2-all-pf1-merge21",
+  "articles_processed": 50000,
+  "nodes": 10134,
+  "edges": 10791,
+  "evidence_sentences": 21313,
+  "articles_with_edges": 11190,
+  "relation_types": 13,
+  "nodes_by_type": {
+    "ORGANIZATION": 4856,
+    "PERSON": 4777,
+    "BOND_ISSUE": 222,
+    "BANK": 147,
+    "GOVERNMENT_AGENCY": 112,
+    "REGULATOR": 20
+  },
+  "edges_by_predicate": {
+    "OWNS_SHARES_IN": 2972,
+    "CEO_OF": 1900,
+    "CHAIR_OF": 1641,
+    "BOARD_MEMBER_OF": 922,
+    "SANCTIONED_BY": 905,
+    "PROSECUTED_BY": 522,
+    "ACQUIRED": 505,
+    "PARTNERS_WITH": 462,
+    "FOUNDED": 312,
+    "SUBSIDIARY_OF": 306,
+    "ISSUED_BOND": 222,
+    "JOINT_VENTURE_WITH": 91,
+    "LENDS_TO": 31
+  },
+  "edges_by_status": {
+    "FACT": 9133,
+    "HISTORICAL": 679,
+    "PLANNED": 509,
+    "ENDED": 403,
+    "ALLEGED": 67
+  },
+  "edges_by_support_tier": {
+    "A_CORROBORATED": 4179,
+    "C_SINGLE_LLM": 3472,
+    "B_SINGLE_RULE": 1955,
+    "B_SINGLE_EVENT": 1185
+  },
+  "network": {
+    "connected_components": 1708,
+    "largest_component_nodes": 5676,
+    "largest_component_edges": 6901,
+    "louvain_communities": 1769,
+    "max_k_core": 4,
+    "largest_component_avg_shortest_path": 5.99,
+    "random_graph_avg_shortest_path": 9.73,
+    "largest_component_clustering": 0.055,
+    "random_graph_clustering": 0.00043,
+    "leaf_node_share": 0.732,
+    "persons_with_roles_in_2plus_orgs": 455
+  }
+}

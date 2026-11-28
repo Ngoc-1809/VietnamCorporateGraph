@@ -4,6 +4,7 @@ import inspect
 from vckg.models import FactualStatus, Mention, RelationCandidate
 from vckg.relation_extraction.candidates import load_relations
 from vckg.validation import hybrid_validator as hv
+from vckg.validation.hybrid_qa import apply_checked_correction
 
 REL = load_relations(str(hv.__file__).split("src")[0] + "config/relations.yaml")
 G = {"status": "ARTICLE_GROUNDED"}
@@ -77,6 +78,19 @@ def test_family_member_attribution_rejected_but_relative_introduced_before_subje
     assert wrong.decision == "REJECT" and wrong.semantic_code == "FAMILY_MEMBER_ATTRIBUTION"
     ok = val(ments_t, "Đỗ Quý Hải", "Công ty cổ phần Hải Phát", "CHAIR_OF", sid="p:c", extra=[{"text": "Chu Thị Lương", "start": ments_t.index("Chu Thị Lương"), "end": ments_t.index("Chu Thị Lương") + 13, "label": "PERSON", "entity_id": "p:a", "alias_of": None}])
     assert ok.decision == "PASS"
+
+
+def test_role_in_person_list_does_not_transfer_to_next_person():
+    text = ("Ông Chris Senekki - nguyên Tổng Giám đốc Công ty xây dựng Turner Việt Nam, "
+            "ông Phan Hữu Duy Quốc - nguyên Phó Đại diện của Shimizu Việt Nam.")
+    prior = {"text": "Chris Senekki", "start": text.index("Chris Senekki"),
+             "end": text.index("Chris Senekki") + len("Chris Senekki"), "label": "PERSON",
+             "entity_id": "p:c", "alias_of": None}
+    wrong = val(text, "Phan Hữu Duy Quốc", "Công ty xây dựng Turner Việt Nam", "CEO_OF", extra=[prior])
+    assert wrong.decision == "QUARANTINE"
+    assert wrong.semantic_code == "ROLE_BELONGS_TO_PRIOR_PERSON"
+    correct = val(text, "Chris Senekki", "Công ty xây dựng Turner Việt Nam", "CEO_OF", sid="p:c")
+    assert correct.decision in ("PASS", "AUTO_CORRECT") and correct.semantic == "OK"
 
 
 def test_acquisition_needs_an_act_and_the_right_buyer():
@@ -178,3 +192,60 @@ def test_bond_facts_must_be_in_evidence():
     ok = hv.validate_candidate(c, ev, ments, INFO, lambda x: x, REL, {"RULE"}, False, "Trái phiếu Vinhomes 8.000tỷđồng VHML12618")
     bad = hv.validate_candidate(c, ev, ments, INFO, lambda x: x, REL, {"RULE"}, False, "Trái phiếu Vinhomes 5.000tỷđồng VHML12618")
     assert ok.decision == "PASS" and bad.semantic_code == "BOND_FACT_NOT_IN_EVIDENCE" and bad.decision == "QUARANTINE"
+
+
+def test_role_cannot_skip_a_nearer_company():
+    text = "Ông Đặng Ngọc Thảo là Giám đốc Công ty TNHH Giám định PNJ-LAP thuộc Công ty cổ phần PNJ theo thông cáo mới."
+    c, ments = mk(text, "Đặng Ngọc Thảo", "Công ty cổ phần PNJ", "CEO_OF")
+    nearer = "Công ty TNHH Giám định PNJ-LAP"
+    start = text.index(nearer)
+    ments.append({"text": nearer, "start": start, "end": start + len(nearer), "label": "ORGANIZATION", "entity_id": "o:d", "alias_of": None})
+    verdict = hv.validate_candidate(c, text, ments, INFO, lambda x: x, REL, {"LLM"})
+    assert verdict.decision == "QUARANTINE" and verdict.semantic_code == "OTHER_ORG_BETWEEN_ROLE"
+
+
+def test_deputy_ceo_is_not_ceo():
+    text = "Ông Lê Văn Chương là Phó Tổng Giám đốc Công ty cổ phần GX Sa Pa và đã ký hợp đồng hợp tác trong ngày."
+    verdict = val(text, "Lê Văn Chương", "Công ty cổ phần GX Sa Pa", "CEO_OF")
+    assert verdict.decision == "QUARANTINE" and verdict.semantic_code == "ROLE_CUE_MISSING"
+
+
+def test_bare_vice_president_is_not_board_membership():
+    text = "Ông Rishi Dhall, Phó Chủ tịch Nvidia phụ trách mảng ô tô, chia sẻ về nền tảng tính toán trong buổi họp báo."
+    verdict = val(text, "Rishi Dhall", "Nvidia", "BOARD_MEMBER_OF")
+    assert verdict.decision == "QUARANTINE" and verdict.semantic_code == "ROLE_CUE_MISSING"
+
+
+def test_resignation_of_replaced_ceo_does_not_end_new_ceo_role():
+    text = "CTCP SHS vừa bổ nhiệm ông Nguyễn Duy Linh làm Tổng Giám đốc mới, thay thế ông Nguyễn Chí Thành đã từ nhiệm vì lý do cá nhân."
+    c, ments = mk(text, "Nguyễn Duy Linh", "CTCP SHS", "CEO_OF", status="ENDED")
+    other = "Nguyễn Chí Thành"
+    start = text.index(other)
+    ments.append({"text": other, "start": start, "end": start + len(other), "label": "PERSON", "entity_id": "p:c", "alias_of": None})
+    verdict = hv.validate_candidate(c, text, ments, INFO, lambda x: x, REL, {"RULE"})
+    assert verdict.decision == "QUARANTINE" and "ROLE_ENDING_NOT_TIED_TO_SUBJECT" in verdict.hard_failed
+    # This predecessor was missed by GLiNER in a real campaign article.
+    without_predecessor_mention = hv.validate_candidate(c, text, ments[:-1], INFO, lambda x: x, REL, {"RULE"})
+    assert without_predecessor_mention.decision == "QUARANTINE"
+    assert "ROLE_ENDING_NOT_TIED_TO_SUBJECT" in without_predecessor_mention.hard_failed
+
+
+def test_subsidiary_parent_reversed_is_corrected_and_revalidated():
+    text = "PET bảo lãnh cho CTCP PSD, công ty con do PET sở hữu trực tiếp 76,93% vốn theo báo cáo tài chính vừa công bố."
+    c, ments = mk(text, "PET", "CTCP PSD", "SUBSIDIARY_OF", sl="ORGANIZATION", sid="o:b", oid="o:d")
+    later = text.rindex("PET")
+    c = c.model_copy(update={"subject": c.subject.model_copy(update={"start": later, "end": later + 3})})
+    ments[0] = {**ments[0], "start": later, "end": later + 3}
+    verdict = hv.validate_candidate(c, text, ments, INFO, lambda x: x, REL, {"RULE"})
+    assert verdict.decision == "AUTO_CORRECT" and verdict.corrections == {"direction": "SWAP"}
+    corrected, checked = apply_checked_correction(c, verdict, text, ments, INFO, lambda x: x, REL, {"RULE"}, False, "")
+    assert checked.decision == "AUTO_CORRECT"
+    assert (corrected.subject.text, corrected.object.text) == ("CTCP PSD", "PET")
+
+
+def test_status_correction_changes_exported_candidate():
+    text = "Ông Nguyễn Văn An là Tổng Giám đốc Công ty cổ phần Bình Minh trong giai đoạn từ tháng 11/2020 đến giữa tháng 10/2026."
+    c, ments = mk(text, "Nguyễn Văn An", "Công ty cổ phần Bình Minh", "CEO_OF")
+    verdict = hv.validate_candidate(c, text, ments, INFO, lambda x: x, REL, {"RULE"})
+    corrected, checked = apply_checked_correction(c, verdict, text, ments, INFO, lambda x: x, REL, {"RULE"}, False, "")
+    assert checked.decision == "AUTO_CORRECT" and corrected.factual_status == FactualStatus.HISTORICAL

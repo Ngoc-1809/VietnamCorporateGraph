@@ -54,8 +54,8 @@ _ALLEGED = re.compile(r"\b(?:bị cáo buộc|cáo buộc|nghi vấn|nghi ngờ|
 _CODE = re.compile(r"[A-Z]{2,5}\d{2}[A-Z0-9.\-]{2,}|[A-Z0-9]{3,}[-.]\d{4}[A-Z0-9.\-]*")
 _AMOUNT = re.compile(r"\d[\d.,]*(?:nghìntỷ|tỷđồng|tỷusd|triệuusd|triệuđồng)", I)
 _ROLE = {"CHAIR_OF": re.compile(r"(?<!phó )(?<!phó\s)chủ tịch(?!\s+(?:công đoàn|danh dự|ủy ban nhân dân|ubnd|nước))", I),
-         "CEO_OF": re.compile(r"tổng giám đốc|giám đốc(?!\s+(?:khối|chi nhánh|tài chính|chiến lược|điều hành khu vực))|\bceo\b", I),
-         "BOARD_MEMBER_OF": re.compile(r"thành viên\s+(?:độc lập\s+)?(?:hđqt|hđtv|hội đồng)|phó chủ tịch|ủy viên\s+(?:hđqt|hđtv)", I)}
+         "CEO_OF": re.compile(r"tổng giám đốc|giám đốc(?!\s+(?:khối|chi nhánh|tài chính|chiến lược|điều hành\s+(?:mảng|khối|bộ phận|khu vực)))|\bceo\b", I),
+         "BOARD_MEMBER_OF": re.compile(r"thành viên\s+(?:độc lập\s+)?(?:hđqt|hđtv|hội đồng)|phó chủ tịch\s+(?:hđqt|hđtv|hội đồng quản trị|hội đồng thành viên)|ủy viên\s+(?:hđqt|hđtv)", I)}
 _PHO = re.compile(r"phó\s+chủ tịch", I)
 _FOUNDER_COUNCIL = re.compile(r"hội đồng sáng lập", I)
 
@@ -156,7 +156,7 @@ def hard_validate(c: RelationCandidate, text: str, ments: list[dict], info: dict
 
 
 # ----------------------------------------------------------------------------- status
-def status_check(c: RelationCandidate, text: str, ev: str, v: Verdict) -> str:
+def status_check(c: RelationCandidate, text: str, ev: str, v: Verdict, ments: list[dict]) -> str:
     """Returns the corrected status; records quarantine/reject reasons. Predicate-aware (ownership reduction is not ENDED)."""
     s, o = c.subject, c.object
     lo = min(s.start, o.start) - c.evidence_start
@@ -188,6 +188,23 @@ def status_check(c: RelationCandidate, text: str, ev: str, v: Verdict) -> str:
         if new == "FACT" and _CRIMINAL.search(ev):
             v.hard_failed.append("ROLE_IN_CRIMINAL_CONTEXT")
             v.reasons.append("ROLE_IN_CRIMINAL_CONTEXT: role is mentioned inside a criminal-case sentence; tenure not established")
+        if new == "ENDED":
+            def ending_tied_to_subject(cue):
+                cue_start = c.evidence_start + cue.start()
+                a = min(s.end, cue_start)
+                b = max(s.start, c.evidence_start + cue.end())
+                if b - a > 90:
+                    return False
+                # NER can miss the predecessor in "appointed A, replacing Mr B who resigned".
+                # The explicit title/name between A and the resignation cue still blocks attribution to A.
+                if s.end <= cue_start and re.search(r"\b(?:ông|bà)\s+[A-ZÀ-Ỹ][\wÀ-ỹ]+(?:\s+[A-ZÀ-Ỹ][\wÀ-ỹ]+){1,4}", text[s.end:cue_start]):
+                    return False
+                return not any(m["label"] == "PERSON" and m.get("entity_id") and m["entity_id"] != s.entity_id
+                               and a <= m["start"] and m["end"] <= b for m in ments)
+
+            if not any(ending_tied_to_subject(cue) for cue in _ENDED.finditer(ev)):
+                v.hard_failed.append("ROLE_ENDING_NOT_TIED_TO_SUBJECT")
+                v.reasons.append("ROLE_ENDING_NOT_TIED_TO_SUBJECT: ended cue is absent or belongs to another person")
     elif p == "OWNS_SHARES_IN":
         after = ev[max(0, s.start - c.evidence_start):max(0, s.start - c.evidence_start) + 90]
         rm = _REMAIN.search(after)
@@ -215,6 +232,8 @@ def semantic_check(c: RelationCandidate, text: str, ev: str, ments: list[dict], 
     if p in ROLE_PREDS:
         rx = _ROLE[p]
         cues = [m for m in rx.finditer(near)]
+        if p == "CEO_OF":
+            cues = [m for m in cues if not re.search(r"\bphó\s*$", near[max(0, m.start() - 12):m.start()], I)]
         if p == "CHAIR_OF" and not cues and _PHO.search(near):
             v.corrections["predicate"] = "BOARD_MEMBER_OF"
             return "OK", "DEPUTY_CHAIR_IS_BOARD_MEMBER", "Phó Chủ tịch without bare Chủ tịch"
@@ -237,6 +256,21 @@ def semantic_check(c: RelationCandidate, text: str, ev: str, ments: list[dict], 
             if _KIN.search(between):
                 return "CONTRADICTED", "FAMILY_MEMBER_ATTRIBUTION", f"role stated for/after relative '{others[0]['text']}', not for the subject"
             return "INSUFFICIENT", "OTHER_PERSON_BETWEEN", f"person '{others[0]['text']}' stands between subject and role cue"
+        # In a list such as "Mr A - CEO of X, Mr B - ...", the role and X
+        # belong to A. A later person cannot inherit that role merely because
+        # the role remains within the distance window.
+        if ce <= sub_edge_s and o.end <= s.start:
+            prior_people = [m for m in ments if m["label"] == "PERSON" and m.get("alias_of") is None
+                            and m.get("entity_id") and canon(m["entity_id"]) != canon(s.entity_id or "")
+                            and m["end"] <= c.evidence_start + cs and c.evidence_start + cs - m["end"] <= 50]
+            if prior_people:
+                return "INSUFFICIENT", "ROLE_BELONGS_TO_PRIOR_PERSON", f"role follows earlier person '{prior_people[-1]['text']}'"
+        if o.start >= c.evidence_start + ce:
+            other_orgs = [m for m in ments if m["label"] in ("ORGANIZATION", "BANK") and m.get("alias_of") is None and m.get("entity_id")
+                          and canon(m["entity_id"]) != canon(o.entity_id or "") and c.evidence_start + ce <= m["start"]
+                          and m["end"] <= o.start]
+            if other_orgs:
+                return "INSUFFICIENT", "OTHER_ORG_BETWEEN_ROLE", f"role is attached to nearer organisation '{other_orgs[0]['text']}'"
         return "OK", "ROLE_ATTACHED_TO_SUBJECT", ""
     if p == "OWNS_SHARES_IN":
         if not _OWN_CUE.search(near):
@@ -276,6 +310,17 @@ def semantic_check(c: RelationCandidate, text: str, ev: str, ments: list[dict], 
     if p == "SUBSIDIARY_OF":
         if not _SUB_CUE.search(near):
             return "INSUFFICIENT", "PARENT_CHILD_CUE_MISSING", "no công ty con/mẹ/trực thuộc wording"
+        def stated_child_of(child, parent):
+            if child.start >= parent.start:
+                return False
+            between = text[child.end:parent.start]
+            return bool(re.search(r"\bcông ty con(?:\s+(?:trực tiếp|gián tiếp|hơn\s+\d[\d.,]*%\s+vốn)){0,3}\s+(?:của|thuộc|do)\s*$", between, I))
+
+        if stated_child_of(s, o):
+            return "OK", "SUBSIDIARY_OF_PARENT", ""
+        if stated_child_of(o, s):
+            v.corrections["direction"] = "SWAP"
+            return "OK", "REVERSED_SUBSIDIARY_OF_PARENT", "child named before parent, candidate direction reversed"
         first_is_s = s.start < o.start
         t = seg.strip()
         if first_is_s:
@@ -340,7 +385,7 @@ def validate_candidate(c: RelationCandidate, text: str, ments: list[dict], info:
         v.agreement = "INSUFFICIENT_EVIDENCE"
         v.possible_inference = True
         return v
-    new_status = status_check(c, text, ev, v)
+    new_status = status_check(c, text, ev, v, ments)
     if v.decision == "REJECT":
         v.agreement = "CONTRADICTED"
         return v

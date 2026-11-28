@@ -82,7 +82,7 @@ def test_batch_ceiling_of_the_worker_is_raised_only_to_the_chunk_size(tmp_path):
     with pytest.raises(SystemExit):
         prc.Processor(tmp_path / "camp", chunk_size=501)
     with pytest.raises(SystemExit):
-        prc.Processor(tmp_path / "camp", qwen_budget=90001)
+        prc.Processor(tmp_path / "camp", qwen_budget=prc.QWEN_CEILING + 1)
 
 
 def test_rerun_does_not_reprocess_done_articles(tmp_path):

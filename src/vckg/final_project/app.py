@@ -15,17 +15,21 @@ from typing import Annotated, Literal
 import httpx
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from vckg.final_project.build import OUT
+from vckg.final_project.display_aggregate import passed_view
+from vckg.final_project.graph_view import communities as graph_communities
 from vckg.final_project.graph_view import options as graph_options
 from vckg.final_project.graph_view import overview as graph_overview
 from vckg.final_project.graph_view import subgraph as graph_subgraph
+from vckg.final_project.unified import derived_dir
 
 STATIC = Path(__file__).parent / "static"
 LOGGER = logging.getLogger(__name__)
 SOURCE_REF = re.compile(r"\[(\d+)\]")
-Mode = Literal["passed", "quarantine"]
+Mode = Literal["unified", "passed", "quarantine"]
 
 
 def _cites_retrieved_sources(answer: str, source_count: int) -> bool:
@@ -45,6 +49,11 @@ def snapshot_dir() -> Path:
 
 
 def mode_metrics(mode: Mode) -> dict:
+    if mode == "unified":
+        path = derived_dir(snapshot_dir()) / "unified_metrics.json"
+        if not path.exists():
+            raise HTTPException(503, "Chưa có graph hợp nhất; chạy python -m vckg.final_project.unified <snapshot>.")
+        return json.loads(path.read_text(encoding="utf-8"))
     filename = "metrics.json" if mode == "passed" else "quarantine_metrics.json"
     path = snapshot_dir() / filename
     if not path.exists():
@@ -53,8 +62,9 @@ def mode_metrics(mode: Mode) -> dict:
 
 
 @contextmanager
-def db(mode: Mode = "passed") -> Iterator[sqlite3.Connection]:
-    path = snapshot_dir() / ("profile.sqlite" if mode == "passed" else "quarantine.sqlite")
+def db(mode: Mode = "unified") -> Iterator[sqlite3.Connection]:
+    path = (derived_dir(snapshot_dir()) / "unified.sqlite" if mode == "unified" else
+            snapshot_dir() / ("profile.sqlite" if mode == "passed" else "quarantine.sqlite"))
     if not path.exists():
         raise HTTPException(503, "Chưa có snapshot ứng dụng; chạy vckg.final_project.build.")
     connection = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)
@@ -73,11 +83,15 @@ def _node(connection: sqlite3.Connection, node_id: str) -> dict:
 
 
 def _evidence(connection: sqlite3.Connection, edge_uid: str, limit: int = 3,
-              mode: Mode = "passed", path_only: bool = False) -> list[dict]:
+              mode: Mode = "unified", path_only: bool = False) -> list[dict]:
+    if mode == "passed":
+        view = passed_view(str(snapshot_dir()))
+        display_uid = view.raw_to_display.get(edge_uid, edge_uid)
+        return view.evidence.get(display_uid, [])[:limit]
     columns = {row[1] for row in connection.execute("PRAGMA table_info(evidence)")}
-    has_source_status = mode == "quarantine" and "source_factual_statuses" in columns
-    extra = (",factual_status,source_factual_statuses,quarantine_classes,"
-             "source_edge_uids,status_adjustment") if has_source_status else ""
+    has_source_status = mode != "passed" and "source_factual_statuses" in columns
+    extra = (",factual_status,source_factual_statuses,source_edge_uids" +
+             (",quarantine_classes,status_adjustment" if mode == "quarantine" else "")) if has_source_status else ""
     allowed = " AND factual_status!='DENIED'" if has_source_status and path_only else ""
     rows = [dict(row) for row in connection.execute(
         "SELECT article_id,source_url,publisher,published_at,evidence_text,extraction_method" + extra
@@ -88,7 +102,7 @@ def _evidence(connection: sqlite3.Connection, edge_uid: str, limit: int = 3,
         return rows[:limit]
     diverse, seen = [], set()
     for row in rows:
-        key = (row["factual_status"], row["quarantine_classes"])
+        key = (row["factual_status"], row.get("quarantine_classes", ""))
         if key not in seen:
             diverse.append(row)
             seen.add(key)
@@ -147,9 +161,9 @@ def _path_sqlite(connection: sqlite3.Connection, start: str, target: str,
     return None
 
 
-def _path(connection: sqlite3.Connection, start: str, target: str, mode: Mode = "passed") -> dict:
+def _path(connection: sqlite3.Connection, start: str, target: str, mode: Mode = "unified") -> dict:
     snapshot_id = mode_metrics(mode)["snapshot_id"]
-    linked = None if os.environ.get("VCKG_DISABLE_NEO4J") == "1" else _path_neo4j(snapshot_id, start, target, mode)
+    linked = None if mode == "unified" or os.environ.get("VCKG_DISABLE_NEO4J") == "1" else _path_neo4j(snapshot_id, start, target, mode)
     backend = "Neo4j" if linked else "SQLite snapshot"
     linked = linked or _path_sqlite(connection, start, target, mode)
     if linked is None:
@@ -157,21 +171,26 @@ def _path(connection: sqlite3.Connection, start: str, target: str, mode: Mode = 
     node_ids, edge_ids = linked
     nodes = [_node(connection, node_id) for node_id in node_ids]
     edges = []
+    passed = passed_view(str(snapshot_dir())) if mode == "passed" else None
     for uid in edge_ids:
-        row = connection.execute("SELECT * FROM edges WHERE edge_uid=?", (uid,)).fetchone()
+        row = (passed.edges.get(passed.raw_to_display.get(uid, uid)) if passed else
+               connection.execute("SELECT * FROM edges WHERE edge_uid=?", (uid,)).fetchone())
         if row:
-            edges.append({**dict(row), "evidence": _evidence(connection, uid, mode=mode, path_only=True)})
+            display_uid = row["edge_uid"]
+            edges.append({**dict(row), "evidence": _evidence(connection, display_uid,
+                                                              mode=mode, path_only=True)})
     return {"found": True, "hops": len(edges), "nodes": nodes, "edges": edges, "retrieval_backend": backend}
 
 
 class AskRequest(BaseModel):
     start_id: str
     target_id: str
-    mode: Mode = "passed"
+    mode: Mode = "unified"
     question: str = Field(min_length=5, max_length=600)
 
 
 app = FastAPI(title="VCKG · Chân dung node", docs_url="/api/docs")
+app.mount("/fonts", StaticFiles(directory=STATIC / "fonts"), name="fonts")
 
 
 @app.get("/")
@@ -193,17 +212,20 @@ def javascript():
 def health():
     directory = snapshot_dir()
     return {"ok": (directory / "profile.sqlite").exists(), "snapshot": directory.name,
-            "modes": {"passed": (directory / "profile.sqlite").exists(),
-                      "quarantine": (directory / "quarantine.sqlite").exists()}}
+            "modes": {"unified": (derived_dir(directory) / "unified.sqlite").exists()}}
 
 
 @app.get("/api/stats")
-def stats(mode: Mode = "passed"):
-    return mode_metrics(mode)
+def stats(mode: Mode = "unified"):
+    metrics = mode_metrics(mode)
+    if mode == "passed":
+        return {**metrics, "display_edge_count": len(passed_view(str(snapshot_dir())).edges),
+                "source_edge_count": metrics["edge_count"]}
+    return metrics
 
 
 @app.get("/api/graph/overview")
-def graph_overview_api(mode: Mode = "passed", predicates: Annotated[list[str] | None, Query()] = None,
+def graph_overview_api(mode: Mode = "unified", predicates: Annotated[list[str] | None, Query()] = None,
                        types: Annotated[list[str] | None, Query()] = None,
                        min_incident_edges: int = Query(1, ge=0, le=1000)):
     return graph_overview(str(snapshot_dir()), mode, tuple(predicates or ()), tuple(types or ()),
@@ -211,12 +233,22 @@ def graph_overview_api(mode: Mode = "passed", predicates: Annotated[list[str] | 
 
 
 @app.get("/api/graph/options")
-def graph_options_api(mode: Mode = "passed"):
+def graph_options_api(mode: Mode = "unified"):
     return graph_options(str(snapshot_dir()), mode)
 
 
+@app.get("/api/graph/communities")
+def graph_communities_api(mode: Mode = "unified", predicates: Annotated[list[str] | None, Query()] = None,
+                          types: Annotated[list[str] | None, Query()] = None,
+                          min_incident_edges: int = Query(1, ge=0, le=1000),
+                          q: str = Query("", max_length=40), offset: int = Query(0, ge=0),
+                          limit: int = Query(20, ge=1, le=100)):
+    return graph_communities(str(snapshot_dir()), mode, tuple(predicates or ()), tuple(types or ()),
+                             min_incident_edges, q, limit, offset)
+
+
 @app.get("/api/graph/subgraph")
-def graph_subgraph_api(mode: Mode = "passed", scope: Literal["global", "community", "neighborhood"] = "global",
+def graph_subgraph_api(mode: Mode = "unified", scope: Literal["global", "community", "neighborhood"] = "global",
                        node_id: str | None = None, community_id: int | None = None,
                        hops: int = Query(1, ge=1, le=3), max_nodes: int = Query(300, ge=1, le=100000),
                        max_edges: int = Query(700, ge=0, le=200000),
@@ -233,9 +265,21 @@ def graph_subgraph_api(mode: Mode = "passed", scope: Literal["global", "communit
 
 
 @app.get("/api/graph/edge/{edge_uid:path}")
-def graph_edge_api(edge_uid: str, mode: Mode = "passed", offset: int = Query(0, ge=0),
+def graph_edge_api(edge_uid: str, mode: Mode = "unified", offset: int = Query(0, ge=0),
                    limit: int = Query(20, ge=1, le=100)):
     with db(mode) as connection:
+        if mode == "passed":
+            view = passed_view(str(snapshot_dir()))
+            uid = view.raw_to_display.get(edge_uid, edge_uid)
+            edge = view.edges.get(uid)
+            if edge is None:
+                raise HTTPException(404, "Không tìm thấy cạnh trong snapshot")
+            subject = _node(connection, edge["subject_id"])["name"]
+            object_ = _node(connection, edge["object_id"])["name"]
+            evidence = view.evidence[uid]
+            return {"mode": mode, "edge": {**edge, "subject_name": subject, "object_name": object_},
+                    "evidence": evidence[offset:offset + limit], "offset": offset,
+                    "limit": limit, "total": len(evidence)}
         edge = connection.execute("""SELECT e.*, s.name AS subject_name, o.name AS object_name
             FROM edges e JOIN nodes s ON s.node_id=e.subject_id JOIN nodes o ON o.node_id=e.object_id
             WHERE e.edge_uid=?""", (edge_uid,)).fetchone()
@@ -266,7 +310,7 @@ def graph_review_api(node_id: str, offset: int = Query(0, ge=0), limit: int = Qu
 
 @app.get("/api/search")
 def search(q: str = Query(min_length=2, max_length=100), limit: int = Query(20, ge=1, le=50),
-           mode: Mode = "passed"):
+           mode: Mode = "unified"):
     with db(mode) as connection:
         quality = ",endpoint_quality" if mode == "quarantine" else ""
         rows = connection.execute(f"""
@@ -277,7 +321,7 @@ def search(q: str = Query(min_length=2, max_length=100), limit: int = Query(20, 
 
 
 @app.get("/api/top")
-def top(limit: int = Query(15, ge=1, le=50), mode: Mode = "passed"):
+def top(limit: int = Query(15, ge=1, le=50), mode: Mode = "unified"):
     with db(mode) as connection:
         where = "WHERE endpoint_quality='ELIGIBLE' AND degree>0" if mode == "quarantine" else ""
         return [dict(row) for row in connection.execute(
@@ -286,9 +330,24 @@ def top(limit: int = Query(15, ge=1, le=50), mode: Mode = "passed"):
 
 
 @app.get("/api/profile/{node_id:path}")
-def profile(node_id: str, limit: int = Query(80, ge=1, le=200), mode: Mode = "passed"):
+def profile(node_id: str, limit: int = Query(80, ge=1, le=200), mode: Mode = "unified"):
     with db(mode) as connection:
         node = _node(connection, node_id)
+        if mode == "passed":
+            view = passed_view(str(snapshot_dir()))
+            related = [edge for edge in view.edges.values()
+                       if node_id in (edge["subject_id"], edge["object_id"])]
+            related.sort(key=lambda edge: (-edge["article_count"], -edge["evidence_count"],
+                                           edge["edge_uid"]))
+            relations = []
+            for edge in related[:limit]:
+                subject = _node(connection, edge["subject_id"])
+                object_ = _node(connection, edge["object_id"])
+                relations.append({**edge, "subject_name": subject["name"], "object_name": object_["name"],
+                                  "subject_type": subject["entity_type"], "object_type": object_["entity_type"],
+                                  "evidence": view.evidence[edge["edge_uid"]][:6]})
+            return {"mode": mode, "node": node, "relations": relations,
+                    "shown": len(relations), "total": len(related)}
         rows = connection.execute("""
             SELECT e.*,s.name AS subject_name,o.name AS object_name,
                    s.entity_type AS subject_type,o.entity_type AS object_type
@@ -304,7 +363,7 @@ def profile(node_id: str, limit: int = Query(80, ge=1, le=200), mode: Mode = "pa
 
 
 @app.get("/api/path")
-def path(start_id: str, target_id: str, mode: Mode = "passed"):
+def path(start_id: str, target_id: str, mode: Mode = "unified"):
     with db(mode) as connection:
         _node(connection, start_id)
         _node(connection, target_id)

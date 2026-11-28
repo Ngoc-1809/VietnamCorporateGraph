@@ -14,8 +14,8 @@ macros:
   AUX: '(?:(?:dự kiến|dự định|đang|chuẩn bị|có thể|sắp|đã|sẽ|vừa|hiện|vẫn|chính thức|cũng|chưa|không|còn|đồng thời|nguyên|từng|cựu)\s+){0,3}'
   OF: '(?:\s*(?:của|tại|ở)(?:\s+cả)?)?'
   ROLE_CHAIR: '(?:tân\s+)?(?:(?:tổng giám đốc(?:\s+điều hành)?|giám đốc điều hành)\s+kiêm\s+)?(?:chủ tịch(?:\s+(?:hđqt|hđtv|hội đồng quản trị|hội đồng thành viên))?(?:\s+kiêm\s+(?:tổng giám đốc|giám đốc điều hành))?)'
-  ROLE_CEO: '(?:tân\s+)?(?:(?:chủ tịch(?:\s+hđqt)?\s+kiêm\s+)?(?:quyền\s+)?(?:tổng giám đốc(?:\s+điều hành)?|giám đốc điều hành|ceo)(?:\s+kiêm\s+chủ tịch(?:\s+(?:hđqt|hđtv))?)?)'
-  ROLE_BOARD: '(?:thành viên(?:\s+độc lập)?(?:\s+(?:hđqt|hđtv|hội đồng quản trị|hội đồng thành viên))?|phó chủ tịch(?:\s+(?:hđqt|hđtv|hội đồng quản trị|hội đồng thành viên))?|ủy viên(?:\s+(?:hđqt|hđtv))?)'
+  ROLE_CEO: '(?<!phó\s)(?:tân\s+)?(?:(?:chủ tịch(?:\s+hđqt)?\s+kiêm\s+)?(?:quyền\s+)?(?:tổng giám đốc(?:\s+điều hành)?|giám đốc điều hành(?!\s+(?:mảng|khối|bộ phận|khu vực))|ceo)(?:\s+kiêm\s+chủ tịch(?:\s+(?:hđqt|hđtv))?)?)'
+  ROLE_BOARD: '(?:thành viên(?:\s+độc lập)?\s+(?:hđqt|hđtv|hội đồng quản trị|hội đồng thành viên)|phó chủ tịch\s+(?:hđqt|hđtv|hội đồng quản trị|hội đồng thành viên)|ủy viên\s+(?:hđqt|hđtv))'
 
 # How each factual status is treated downstream (see validation/evidence.py):
 #   official      -> may become an official edge (needs validator + verifier + clear endpoints)
@@ -62,7 +62,7 @@ relations:
       - {id: org_appoints_far, re: '{O}[^\ue000\ue001]{0,60}?(?:bổ nhiệm|bầu)\s+{TITLE}{S}\s+(?:làm|giữ chức|giữ vị trí)\s+{ROLE_CEO}'}
       - {id: also_role, re: '{TITLE}{S}[^\ue000\ue001]{0,90}?đồng thời\s+(?:là|giữ chức|đảm nhiệm)\s+{ROLE_CEO}{OF}\s+{ORGW}{O}'}
       - {id: apposition, re: '{TITLE}{S}\s*[,\-–]\s*(?:hiện\s+|nguyên\s+|cựu\s+|từng là\s+)?{ROLE_CEO}{OF}\s+{ORGW}{O}'}
-      - {id: is_role, re: '{TITLE}{S}\s+{AUX}(?:không phải\s+)?(?:là|giữ chức|giữ vị trí|giữ vai trò|trở lại vị trí|đang giữ chức|đảm nhiệm(?:\s+(?:thêm\s+)?(?:chức vụ|chức|vị trí|vai trò))?|được bổ nhiệm làm|được bầu làm|được bổ nhiệm giữ chức|được bổ nhiệm|làm)\s+{ROLE_CEO}{OF}\s+{ORGW}{O}'}
+      - {id: is_role, re: '{TITLE}{S}\s+{AUX}(?:không phải\s+)?(?:là|giữ chức|giữ vị trí|giữ vai trò|trở lại vị trí|đang giữ chức|đảm nhiệm(?:\s+(?:thêm\s+)?(?:chức vụ|chức|vị trí|vai trò))?|được bổ nhiệm làm|được bầu làm|được bầu giữ chức|được bổ nhiệm giữ chức|được bổ nhiệm|làm)\s+{ROLE_CEO}{OF}\s+{ORGW}{O}'}
       - {id: role_first, re: '{ROLE_CEO}{OF}\s+{ORGW}{O}\s*[,\-–:]?\s*{TITLE}{S}'}
       - {id: org_appoints, re: '{O}\s+{AUX}(?:bổ nhiệm|bầu)\s+{TITLE}{S}\s+(?:làm|giữ chức)\s+{ROLE_CEO}'}
       - {id: appoint_role_org, re: '(?:bổ nhiệm|bầu)\s+{TITLE}{S}\s+(?:làm|giữ chức)\s+{ROLE_CEO}{OF}\s+{ORGW}{O}'}
@@ -91,6 +91,7 @@ relations:
     object: [ORGANIZATION, BANK]
     projection: company_company
     patterns:
+      - {id: shares_of_at, re: '(?:số lượng\s+)?(?:cổ phần|cổ phiếu|tỷ lệ)\s+sở hữu\s+của\s+{S}\s+(?:tại|trong)\s+{ORGW}{O}'}
       - {id: passive_owned, re: '{O}[^\ue000\ue001]{0,40}?\s(?:do|được)\s+{TITLE}{S}\s+(?:sở hữu|nắm giữ|nắm)'}
       - {id: own_elided, elided: true, re: '{TITLE}{S}\s+{AUX}(?:sở hữu|nắm giữ|nắm)\s+(?:hơn\s+|gần\s+|trên\s+|khoảng\s+)?(?:\d[\d.,]*\s*(?:triệu|nghìn|tỷ)?\s*(?:cổ phiếu|cp)|\d[\d.,]*\s*%)'}
       - {id: owns, re: '{TITLE}{S}\s+{AUX}(?:sở hữu|nắm giữ|nắm)\s+{GAP}(?:cổ phần|cổ phiếu|cp|vốn điều lệ|vốn|%)\s*(?:tại|của|trong|ở)?\s*{ORGW}{O}'}
@@ -112,6 +113,7 @@ relations:
     object: [ORGANIZATION, BANK]
     projection: company_company
     patterns:
+      - {id: acquired_by_active, re: '{O}[^\ue000\ue001;.!?]{0,70}?\bđược\s+{S}\s+(?:mua lại|thâu tóm|nhận chuyển nhượng)'}
       - {id: after_acq, re: 'sau khi\s+{AUX}(?:hoàn tất\s+)?(?:nhận chuyển nhượng|mua lại|mua)\s+[^\ue000\ue001]{0,30}?(?:cổ phần|vốn)\s+{ORGW}{O}\s*,\s*{S}'}
       - {id: acquires, re: '{S}\s+{AUX}(?:(?:đàm phán|xem xét|thảo luận|đề xuất)\s+)?(?:hoàn tất\s+(?:thương vụ\s+)?)?(?:mua lại|thâu tóm|sáp nhập|nhận chuyển nhượng(?:\s+toàn bộ)?|mua toàn bộ|mua)(?:\s+(?:\d[^\ue000\ue001]{0,12}?%|toàn bộ|một phần))?(?:\s+(?:cổ phần|vốn))?(?:\s+(?:của|tại))?\s+{ORGW}{O}'}
       - {id: acquired_by, re: '{O}\s+{AUX}bị\s+{S}\s+(?:mua lại|thâu tóm|sáp nhập)'}

@@ -29,11 +29,12 @@ CAMPAIGN_DIR = ROOT / "data/campaign/mass"
 STAGING_DB = ROOT / "data/staging/staging.sqlite"
 REGISTRY = ROOT / "data/registry/registry_p5_new.sqlite"
 COMPLIANCE_FILE = ROOT / "config/crawl_compliance.yaml"
-MAX_NEW_CEILING = 30_000
+DEFAULT_MAX_NEW = 30_000
+MAX_NEW_CEILING = 60_000  # raised from 30_000 with the user's approval on 2026-11-27 (second acquisition wave)
 
 
 class Acquirer:
-    def __init__(self, campaign_dir: Path = CAMPAIGN_DIR, *, max_new: int = MAX_NEW_CEILING, min_score: float = 1.0, min_delay: float = 2.5, staging_db: Path = STAGING_DB,
+    def __init__(self, campaign_dir: Path = CAMPAIGN_DIR, *, max_new: int = DEFAULT_MAX_NEW, min_score: float = 1.0, min_delay: float = 2.5, staging_db: Path = STAGING_DB,
                  compliance: dict | None = None, sources: list[str] | None = None, client_factory=None, ident: IdentityIndex | None | str = "auto", low_water: int = 1500,
                  feeds: dict | None = None, category_pages: dict | None = None, audit_every: int = 100, idle_sleep: float = 30.0, install_signals: bool = True, poll: float = 5.0):
         if not 0 < max_new <= MAX_NEW_CEILING:
@@ -101,7 +102,7 @@ class Acquirer:
             client = self._client(source)
             ident = IdentityIndex(REGISTRY) if self.ident == "auto" and REGISTRY.exists() else (self.ident if isinstance(self.ident, IdentityIndex) else None)
             disc = Discovery(q, lambda s: client, self.staging_db, self.dir / "sitemaps", ident, 1.0, self.low_water, self.feeds, self.cats,
-                             log=lambda **k: self._event(source=source, **k))
+                             log=lambda **k: self._event(**{"source": source, **k}))
         except Exception as e:  # noqa: BLE001
             self.errors.append(f"{source}: init {type(e).__name__}: {e}")
             self._event(source=source, event="thread_init_error", error=repr(e)[:400])
@@ -264,7 +265,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run")
     r.add_argument("--campaign-dir", default=str(CAMPAIGN_DIR))
-    r.add_argument("--max-new", type=int, default=MAX_NEW_CEILING)
+    r.add_argument("--max-new", type=int, default=DEFAULT_MAX_NEW)
     r.add_argument("--min-score", type=float, default=1.0)
     r.add_argument("--min-delay", type=float, default=2.5)
     r.add_argument("--sources", nargs="*")

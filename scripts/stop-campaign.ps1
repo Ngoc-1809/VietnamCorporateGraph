@@ -2,8 +2,14 @@
 # Does not touch Neo4j/Ollama.   .\scripts\stop-campaign.ps1 [-TimeoutSec 600]
 param([int]$TimeoutSec = 600)
 $root = 'T:\VietnamCorporateGraph'; $dir = "$root\data\campaign\mass"; $st = "$dir\status.json"
-if (-not (Test-Path $st)) { Write-Host "no campaign"; exit 1 }
+if (-not (Test-Path $st)) {
+    & "$root\scripts\install-campaign-watchdog.ps1" -Remove
+    if ($LASTEXITCODE -ne 0) { Write-Warning "Could not remove campaign watchdog (exit $LASTEXITCODE)." }
+    Write-Host "no campaign"; exit 1
+}
 Set-Content "$dir\STOP" "stop requested $(Get-Date -Format s)"
+& "$root\scripts\install-campaign-watchdog.ps1" -Remove
+if ($LASTEXITCODE -ne 0) { Write-Warning "Could not remove campaign watchdog (exit $LASTEXITCODE); STOP prevents restart." }
 Write-Host "STOP requested; waiting up to ${TimeoutSec}s ..."
 $t0 = Get-Date
 while (((Get-Date) - $t0).TotalSeconds -lt $TimeoutSec) {

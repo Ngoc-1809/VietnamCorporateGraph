@@ -56,8 +56,8 @@ def test_export_and_install_full_database(tmp_path, monkeypatch):
     from vckg.final_project.app import app
 
     client = TestClient(app)
-    assert client.get("/api/health").json()["modes"] == {"passed": True, "quarantine": True}
-    assert client.get("/api/graph/subgraph", params={"mode": "quarantine"}).json()["counts"]["drawn_edges"] == 1
+    assert client.get("/api/health").json()["modes"] == {"unified": True}
+    assert client.get("/api/graph/subgraph").json()["counts"]["drawn_edges"] == 1
     assert install_snapshot(archive, root)["snapshot"] == installed["snapshot"]
 
 
@@ -75,3 +75,21 @@ def test_rejects_modified_archive_before_activation(tmp_path):
     with pytest.raises(ValueError, match="SHA-256 mismatch"):
         install_snapshot(bad, root)
     assert not (root / "ACTIVE.txt").exists()
+
+
+def test_ships_the_displayed_unified_graph(tmp_path):
+    source = tmp_path / "source"
+    _source_snapshot(source)
+    (source / "derived").mkdir()
+    with sqlite3.connect(source / "derived" / "unified.sqlite") as db:
+        db.executescript(SCHEMA)
+        db.execute("INSERT INTO nodes(node_id,name,entity_type,identity_status) VALUES('x','X','ORGANIZATION','VERIFIED')")
+    (source / "derived" / "unified_metrics.json").write_text(json.dumps({"node_count": 1}), encoding="utf-8")
+    archive = tmp_path / "demo.zip"
+    result = export_snapshot(source, archive)
+    assert result["unified_counts"] == {"nodes": 1, "edges": 0, "evidence": 0}
+    with zipfile.ZipFile(archive) as bundle:
+        assert "snapshot/derived/unified.sqlite" in bundle.namelist()
+    installed = install_snapshot(archive, tmp_path / "install")
+    with sqlite3.connect(f"{installed['snapshot']}/derived/unified.sqlite") as db:
+        assert db.execute("SELECT name FROM nodes").fetchall() == [("X",)]

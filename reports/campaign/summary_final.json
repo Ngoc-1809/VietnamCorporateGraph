@@ -1,6 +1,6 @@
 {
- "at": "2026-11-02T14:21:53+07:00",
- "uptime_h": 15.91,
+ "at": "2026-11-19T12:51:33+07:00",
+ "uptime_h": 11.33,
  "articles_discovered": 49810,
  "articles_downloaded": 30380,
  "articles_parsed": 30000,
@@ -17,14 +17,13 @@
   "rejected_too_short": 47
  },
  "nlp": {
-  "done": 12017,
-  "failed": 90,
-  "pending": 17893
+  "done": 29835,
+  "failed": 165
  },
- "articles_processed": 12017,
- "articles_failed": 90,
+ "articles_processed": 29835,
+ "articles_failed": 165,
  "articles_deferred": 0,
- "articles_backlog": 17893,
+ "articles_backlog": 0,
  "by_publisher": {
   "cafef": 15218,
   "vietstock": 14782
@@ -50,13 +49,13 @@
   "done": 44,
   "pending": 741
  },
- "chunks_finished": 64,
- "qwen_calls_live": 25869,
+ "chunks_finished": 156,
+ "qwen_calls_live": 69739,
  "acquire": {
   "state": "COMPLETED",
   "pid": 25604,
   "alive": false,
-  "heartbeat_age_s": 39195.963606,
+  "heartbeat_age_s": 1502575.792481,
   "acquired_new": 30000,
   "counters": {
    "fetched": 13983,
@@ -73,48 +72,48 @@
   "exhausted_sources": []
  },
  "process": {
-  "state": "STOPPED",
-  "pid": 51632,
+  "state": "INCOMPLETE",
+  "pid": 28444,
   "alive": false,
-  "heartbeat_age_s": 52.964605,
+  "heartbeat_age_s": 25.792481,
   "chunk": null,
   "stage": null,
-  "articles_per_min": 9.28,
-  "eta_hours": 32.1,
-  "qwen_used": 25869,
+  "articles_per_min": 17.7,
+  "eta_hours": 0.0,
+  "qwen_used": 69739,
   "qwen_budget": 90000,
   "last_error": null,
-  "stop_reason": "STOP"
+  "stop_reason": null
  },
- "articles_per_min": 9.28,
- "eta_hours": 32.1,
+ "articles_per_min": 17.7,
+ "eta_hours": 0.0,
  "chunk_totals": {
-  "mentions": 491172,
-  "rule_candidates": 5199,
-  "llm_candidates": 26088,
-  "qa_pass": 1657,
-  "qa_quarantine": 20068,
-  "qa_reject": 236,
-  "entities_in_candidates": 23961,
-  "candidates_unique": 21961,
-  "chunks": 64
+  "mentions": 1351352,
+  "rule_candidates": 10147,
+  "llm_candidates": 42511,
+  "qa_pass": 3019,
+  "qa_quarantine": 33217,
+  "qa_reject": 414,
+  "entities_in_candidates": 41404,
+  "candidates_unique": 36650,
+  "chunks": 156
  },
  "graph": {
-  "hash": "06d8e7f515eb9f06",
-  "generated_at": "2026-11-02T14:21:16+07:00",
-  "nodes_validated": 1885,
-  "nodes_all": 15452,
+  "hash": "76886a8bb1ca7761",
+  "generated_at": "2026-11-19T12:51:27+07:00",
+  "nodes_validated": 2816,
+  "nodes_all": 24382,
   "edges_by_tier": {
    "LEGACY_OFFICIAL": 44,
-   "QA_PASS": 1463,
-   "QUARANTINE": 19265,
-   "REJECT": 234,
+   "QA_PASS": 2356,
+   "QUARANTINE": 31152,
+   "REJECT": 405,
    "LEGACY_CANDIDATE": 31
   },
   "relation_types": 13,
   "relation_types_validated": 13,
-  "evidence": 25609,
-  "articles_with_evidence": 7827,
+  "evidence": 42527,
+  "articles_with_evidence": 13711,
   "components": {
    "legacy_official": {
     "components": 33,
@@ -122,33 +121,33 @@
     "nodes": 74
    },
    "qa_pass": {
-    "components": 518,
-    "largest": 378,
-    "nodes": 1834
+    "components": 705,
+    "largest": 811,
+    "nodes": 2775
    },
    "validated_union(legacy_official+qa_pass)": {
-    "components": 532,
-    "largest": 383,
-    "nodes": 1885
+    "components": 716,
+    "largest": 819,
+    "nodes": 2816
    },
    "all_tiers": {
-    "components": 1381,
-    "largest": 11540,
-    "nodes": 15452
+    "components": 2368,
+    "largest": 18183,
+    "nodes": 24382
    }
   },
-  "identity_collisions": 1759,
+  "identity_collisions": 2855,
   "person_merges": null
  },
  "new_edges_per_1000_articles": {
-  "QA_PASS": 137.9,
-  "QUARANTINE": 1670.0,
-  "REJECT": 19.6,
-  "all_tiers": 1827.5
+  "QA_PASS": 101.0,
+  "QUARANTINE": 1113.4,
+  "REJECT": 13.9,
+  "all_tiers": 1228.2
  },
  "disk": {
-  "free_gb": 287.7,
-  "campaign_gb": 1.35
+  "free_gb": 238.6,
+  "campaign_gb": 1.65
  },
  "ollama_up": true,
  "neo4j_blocker": null

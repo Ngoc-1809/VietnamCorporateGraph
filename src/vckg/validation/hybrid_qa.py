@@ -11,9 +11,9 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from vckg.models import EntityType, RelationCandidate
+from vckg.models import EntityType, FactualStatus, RelationCandidate
 from vckg.preprocessing.text import normalize_text
-from vckg.relation_extraction.candidate_fusion import fuse
+from vckg.relation_extraction.candidate_fusion import cand_key, fuse
 from vckg.relation_extraction.candidates import load_config, load_relations
 from vckg.relation_extraction.discovery_benchmark import (
     EXP,
@@ -49,6 +49,28 @@ def apply_overlay(c: RelationCandidate, overlay: dict | None) -> RelationCandida
         elif t:
             upd[role] = m.model_copy(update={"entity_id": t, "link_status": "grounded", "linking_method": "article_grounding_overlay"})
     return c.model_copy(update=upd) if upd else c
+
+
+def apply_checked_correction(c: RelationCandidate, verdict, text: str, ments: list[dict], info: dict, canon,
+                             relations: dict, methods: set[str], rule_reproduced: bool, bond_name: str):
+    """Materialise an AUTO_CORRECT verdict only when the corrected candidate passes validation again."""
+    if verdict.decision != "AUTO_CORRECT":
+        return c, verdict
+    updates = {}
+    if verdict.corrections.get("direction") == "SWAP":
+        updates.update(subject=c.object, object=c.subject)
+    if "predicate" in verdict.corrections:
+        updates["predicate"] = verdict.corrections["predicate"]
+    if "factual_status" in verdict.corrections:
+        updates["factual_status"] = FactualStatus(verdict.corrections["factual_status"])
+    corrected = c.model_copy(update=updates)
+    checked = validate_candidate(corrected, text, ments, info, canon, relations, methods, rule_reproduced, bond_name)
+    if checked.decision != "PASS" or checked.corrections:
+        verdict.decision, verdict.quarantine_class = "QUARANTINE", "CORRECTION_NOT_VALIDATED"
+        verdict.reasons.append(f"CORRECTION_NOT_VALIDATED: corrected candidate got {checked.decision}/{checked.semantic_code}")
+        return c, verdict
+    verdict.notes.append("corrected candidate revalidated before export")
+    return corrected, verdict
 
 
 def build_fused(manifest: dict, overlay: dict | None = None, registry: Path = REGISTRY, rule_rows: list[dict] | None = None,
@@ -118,6 +140,7 @@ def run(registry: Path = REGISTRY, out_dir: Path | None = None, rep_dir: Path | 
                          and ctx.canon(g.object.entity_id or "") == ctx.canon(c.object.entity_id or "") for g in ctx.generated(aid)) if "RULE" not in f["methods"] else True
         bond_name = ctx.info.get(c.object.entity_id or "", {}).get("name", "") if c.predicate == "ISSUED_BOND" else ""
         v = validate_candidate(c, texts[aid], ments_by[aid], ctx.info, canon, relations, set(f["methods"]), reproduced, bond_name)
+        effective, v = apply_checked_correction(c, v, texts[aid], ments_by[aid], ctx.info, canon, relations, set(f["methods"]), reproduced, bond_name)
         # baseline: Phase 6A auditor, deterministic mode, only for candidates that pass the cheap pre-checks (as in 6B.1)
         base = "NOT_AUDITED"
         try:
@@ -133,9 +156,9 @@ def run(registry: Path = REGISTRY, out_dir: Path | None = None, rep_dir: Path | 
                 base_failed = []
         except Exception as e:  # noqa: BLE001
             base, base_failed = f"ERROR:{e.__class__.__name__}", []
-        rows.append({"key": list(f["key"]), "article_id": aid, "source": manifest[aid]["source"], "subset": manifest[aid]["subset"], "url": arts[aid].url,
-                     "subject": c.subject.text, "subject_id": c.subject.entity_id, "predicate": c.predicate, "object": c.object.text, "object_id": c.object.entity_id,
-                     "label_status": f["factual_status"], "methods": f["methods"], "discovery_method": f["discovery_method"], "evidence": c.evidence_text,
+        rows.append({"key": list(cand_key(effective, canon)), "original_key": list(f["key"]), "article_id": aid, "source": manifest[aid]["source"], "subset": manifest[aid]["subset"], "url": arts[aid].url,
+                     "subject": effective.subject.text, "subject_id": effective.subject.entity_id, "predicate": effective.predicate, "object": effective.object.text, "object_id": effective.object.entity_id,
+                     "label_status": effective.factual_status.value, "methods": f["methods"], "discovery_method": f["discovery_method"], "evidence": c.evidence_text,
                      "orig_spans": (f.get("origs") or [None])[0], "evidence_all": f["evidence"], "baseline_6a": base, "baseline_6a_failed": base_failed, "hybrid": v.as_dict(), "llm_meta": f["llm_meta"][:1],
                      "lexical_cue": bool(_cue(c))})
     OUT.mkdir(parents=True, exist_ok=True)

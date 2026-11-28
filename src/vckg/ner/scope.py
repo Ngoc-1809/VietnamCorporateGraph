@@ -22,6 +22,12 @@ _TITLE_WORDS = {
     "tiến", "sĩ", "ts", "pgs", "gs", "ths", "kiêm", "điều", "hành", "tá", "úy",
 }
 _MEMBER_NOUNS = re.compile(r"viên\s+quốc hội|đại biểu", re.IGNORECASE)
+_BARE_ROLE = re.compile(
+    r"^(?:(?:phó|quyền)\s+)?(?:tổng\s+)?giám\s+đốc(?:\s+điều\s+hành)?$|"
+    r"^(?:(?:phó|quyền)\s+)?chủ\s+tịch(?:\s+(?:hđqt|hđtv))?$|"
+    r"^thành\s+viên(?:\s+(?:hđqt|hđtv|hội\s+đồng\s+quản\s+trị))?$",
+    re.IGNORECASE,
+)
 
 
 def classify_scope(m: Mention) -> tuple[bool, str]:
@@ -40,7 +46,7 @@ def classify_scope(m: Mention) -> tuple[bool, str]:
         return False, "ORG_MARKET_INDEX"
     if _EXCHANGE.search(t):
         return False, "ORG_EXCHANGE"
-    if is_generic_entity(t) or _GENERIC.match(t) or _MEMBER_NOUNS.search(t):
+    if is_generic_entity(t) or _GENERIC.match(t) or _MEMBER_NOUNS.search(t) or _BARE_ROLE.fullmatch(t):
         return False, "ORG_GENERIC_TERM"
     if m.label in (EntityType.GOVERNMENT_AGENCY, EntityType.REGULATOR):
         return True, "AUTHORITY"

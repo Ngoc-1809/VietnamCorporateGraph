@@ -3,59 +3,83 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#081220">
   <title>VCKG · Khám phá mạng quan hệ</title>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+  <a class="skip-link" href="#graph-panel">Đến bản đồ mạng</a>
   <header class="site-header">
-    <div><div class="brand">VCKG <span>/ Bản đồ quan hệ</span></div><p>Đồ thị doanh nghiệp Việt Nam từ dữ liệu báo chí</p></div>
-    <div class="mode-control"><label for="mode">Lớp dữ liệu</label><select id="mode">
-      <option value="passed">Passed · qua cổng QA</option>
-      <option value="quarantine">Quarantine · cần rà soát</option>
-    </select></div>
+    <div class="brand-block">
+      <span class="brand-mark" aria-hidden="true">V</span>
+      <div><div class="brand">VCKG <span>/ Graph Explorer</span></div><p>Mạng quan hệ doanh nghiệp từ báo chí Việt Nam</p></div>
+    </div>
+    <div class="header-search search-field">
+      <label for="search">Tìm thực thể</label>
+      <input id="search" type="search" placeholder="Tìm người, doanh nghiệp, cơ quan…" autocomplete="off">
+      <div id="search-results" class="suggestions"></div>
+    </div>
+    <div class="mode-control"><span class="unified-label">Một đồ thị hợp nhất</span></div>
   </header>
   <main>
-    <div class="page-heading"><div><p class="eyebrow">KHÁM PHÁ ĐỒ THỊ</p><h1>Từ toàn mạng đến từng quan hệ</h1>
-      <p id="mode-note">Chọn cộng đồng hoặc tìm một thực thể để xem mạng quanh node.</p></div>
-      <div id="summary" class="summary" aria-live="polite">Đang tải số liệu…</div></div>
+    <div class="page-heading">
+      <div><p class="eyebrow">BẢN ĐỒ TRI THỨC DOANH NGHIỆP</p>
+        <h1>Khám phá mạng quan hệ</h1>
+        <p id="mode-note">Chọn cộng đồng hoặc tìm một thực thể để xem mạng quanh node.</p>
+        <span id="snapshot" class="snapshot-label"></span></div>
+      <div id="summary" class="summary" aria-live="polite">Đang tải số liệu…</div>
+    </div>
     <div class="workspace">
-      <aside class="controls panel" aria-label="Bộ điều khiển đồ thị">
-        <h2>Điều khiển</h2>
-        <div class="field search-field"><label for="search">Tìm thực thể</label>
-          <input id="search" type="search" placeholder="Tên người, công ty, cơ quan…" autocomplete="off">
-          <div id="search-results" class="suggestions"></div></div>
-        <div class="field"><label>Phạm vi xem</label><div class="view-tabs" id="view-tabs">
+      <aside id="controls" class="controls panel" aria-label="Bộ lọc đồ thị">
+        <div class="panel-heading"><div><p class="eyebrow">KHÁM PHÁ</p><h2>Bộ lọc mạng</h2></div>
+          <button id="close-controls" class="icon-button close-button" type="button" aria-label="Đóng bộ lọc">×</button></div>
+        <div class="field"><span class="field-label">Phạm vi xem</span><div class="view-tabs" id="view-tabs" aria-label="Phạm vi xem">
           <button type="button" data-view="overview" class="active">Tổng quan</button>
-          <button type="button" data-view="global">Các node</button>
+          <button type="button" data-view="global">Toàn mạng</button>
           <button type="button" data-view="neighborhood">Quanh node</button>
         </div></div>
+        <section id="community-browser" class="community-browser" hidden aria-label="Danh sách cộng đồng">
+          <div class="community-browser-head"><h3>Cộng đồng</h3><button id="community-close" class="icon-button" type="button" aria-label="Đóng danh sách cộng đồng">×</button></div>
+          <label for="community-search">Tìm theo mã cộng đồng</label>
+          <input id="community-search" type="search" placeholder="Ví dụ: 12" autocomplete="off">
+          <div id="community-total" class="help" aria-live="polite"></div>
+          <div id="community-list" class="community-list"></div>
+          <button id="community-more" class="secondary-button" type="button" hidden>Xem thêm cộng đồng</button>
+        </section>
+        <div class="section-divider"></div>
         <div class="limit-grid">
-          <div class="field"><label for="node-limit">Tối đa node</label><input id="node-limit" type="number" min="1" value="300"></div>
-          <div class="field"><label for="edge-limit">Tối đa cạnh</label><input id="edge-limit" type="number" min="0" value="700"></div>
+          <div class="field"><label for="node-limit">Tối đa node</label><input id="node-limit" type="number" min="1" max="500" value="300"></div>
+          <div class="field"><label for="edge-limit">Tối đa cạnh</label><input id="edge-limit" type="number" min="0" max="1000" value="700"></div>
         </div>
         <div class="limit-grid">
           <div class="field"><label for="min-degree">Cạnh kề tối thiểu</label><input id="min-degree" type="number" min="0" max="1000" value="1"></div>
-          <div class="field"><label for="hops">Độ sâu quanh node</label><select id="hops"><option>1</option><option>2</option><option>3</option></select></div>
+          <div class="field"><label for="hops">Độ sâu</label><select id="hops"><option>1</option><option>2</option><option>3</option></select></div>
         </div>
-        <p class="help">Bậc tối thiểu tính sau lọc loại quan hệ, trước giới hạn số node/cạnh.</p>
+        <p class="help">Giới hạn vẽ giữ sơ đồ dễ đọc. Số node/cạnh đầy đủ luôn hiện trên bản đồ.</p>
         <details class="filter-group"><summary>Loại thực thể</summary><div id="type-filters" class="checks"></div></details>
         <details class="filter-group"><summary>Loại quan hệ</summary><div id="predicate-filters" class="checks"></div></details>
-        <div class="actions"><button id="apply" type="button" class="primary">Áp dụng</button>
-          <button id="reset" type="button">Đặt lại</button></div>
+        <div class="actions"><button id="apply" type="button" class="primary">Áp dụng bộ lọc</button>
+          <button id="reset" type="button" class="secondary-button">Đặt lại</button></div>
         <p id="filter-note" class="help">Ở Tổng quan, giới hạn node/cạnh áp dụng sau khi mở mạng chi tiết.</p>
       </aside>
-      <section class="graph-panel panel" aria-label="Sơ đồ mạng">
+      <section id="graph-panel" class="graph-panel panel" aria-label="Bản đồ mạng">
         <div class="stage-heading"><div><p class="eyebrow" id="graph-eyebrow">BẢN ĐỒ TỔNG QUAN</p>
-          <h2 id="graph-title">Cộng đồng trong mạng</h2><p id="graph-counts" class="muted">Đang tải…</p></div>
-          <div class="stage-actions"><button id="show-all" type="button">Hiện tất cả sau lọc</button>
-            <button id="fit" type="button">Vừa khung</button></div></div>
-        <div id="graph" role="img" aria-label="Sơ đồ tương tác của mạng doanh nghiệp"></div>
-        <div class="stage-footer"><span id="graph-note">Kéo để di chuyển · cuộn để phóng to · click node để xem mạng quanh nó.</span>
-          <span id="graph-legend">● Người &nbsp; ● Tổ chức &nbsp; ● Cơ quan</span></div>
+          <h2 id="graph-title">Cộng đồng trong mạng</h2><p id="graph-counts" class="muted" aria-live="polite">Đang tải…</p></div>
+          <div class="stage-actions"><button id="open-filters" type="button" class="mobile-action" aria-label="Mở bộ lọc">Bộ lọc</button>
+            <button id="browse-communities" type="button" class="secondary-button">Duyệt cộng đồng</button>
+            <button id="fit" type="button" class="secondary-button">Vừa khung</button></div></div>
+        <div id="graph" role="region" aria-label="Bản đồ mạng tương tác; danh sách quan hệ có thể duyệt bằng bàn phím ở bảng chi tiết"></div>
+        <div class="stage-footer"><span id="graph-note">Kéo để di chuyển · cuộn để phóng to · chọn node để xem chi tiết.</span>
+          <div id="graph-legend" class="legend" aria-label="Chú giải đồ thị">
+            <span><i class="legend-dot person"></i> Người</span><span><i class="legend-dot organization"></i> Tổ chức</span>
+            <span><i class="legend-dot authority"></i> Cơ quan</span><span><i class="legend-line"></i> <span id="legend-relation">Quan hệ</span></span>
+          </div></div>
       </section>
-      <aside class="inspector panel" aria-label="Chi tiết node và cạnh">
-        <div class="inspector-head"><h2>Chi tiết</h2><span id="quality-badge" class="quality-badge">PASSED</span></div>
-        <div id="inspector" class="inspector-content"><p class="muted">Click cộng đồng, node hoặc cạnh để xem chi tiết.</p></div>
+      <aside id="inspector-panel" class="inspector panel" aria-label="Chân dung và bằng chứng">
+        <div class="panel-heading inspector-head"><div><p class="eyebrow">CHÂN DUNG MẠNG</p><h2>Chi tiết</h2></div>
+          <span id="quality-badge" class="quality-badge">HỢP NHẤT</span>
+          <button id="close-inspector" class="icon-button close-button" type="button" aria-label="Đóng chi tiết">×</button></div>
+        <div id="inspector" class="inspector-content"><p class="muted">Chọn một node hoặc cạnh để xem quan hệ và câu bằng chứng từ bài báo.</p></div>
         <div id="relation-list" class="relation-list"></div>
         <details class="ask-panel"><summary>Hỏi đường liên hệ · tối đa 3 bước</summary>
           <div class="field search-field"><label for="target">Node đích</label><input id="target" autocomplete="off" placeholder="Tìm node đích…">
@@ -67,7 +91,7 @@
       </aside>
     </div>
   </main>
-  <footer>VCKG · Dữ liệu báo chí · Quarantine là ứng viên chưa được xác nhận · Chỉ số QA không thay thế đánh giá gold</footer>
+  <footer>VCKG · Đồ thị hợp nhất từ dữ liệu báo chí · Chất lượng quan hệ chưa được xác nhận bằng tập gold độc lập</footer>
   <script src="/app.js" defer></script>
 </body>
 </html>

@@ -38,7 +38,8 @@ from vckg.storage.sqlite import Staging
 ROOT = Path(__file__).resolve().parents[3]
 CAMPAIGN_DIR = ROOT / "data/campaign/mass"
 SEED_REGISTRY = ROOT / "data/registry/registry_p5_new.sqlite"
-QWEN_CEILING = 90_000
+DEFAULT_QWEN_BUDGET = 90_000
+QWEN_CEILING = 160_000  # raised from 90_000 with the user's approval on 2026-11-27 (second acquisition wave)
 CHUNK_CEILING = 500
 TERMINAL = ("COMPLETED", "FAILED", "STOPPED", "INCOMPLETE")
 
@@ -53,7 +54,7 @@ def read_json(p: Path) -> dict:
 
 
 class Processor:
-    def __init__(self, campaign_dir: Path = CAMPAIGN_DIR, *, chunk_size: int = 200, qwen_budget: int = QWEN_CEILING, min_chunk: int = 20, pipe_dir: Path = PIPE_DIR,
+    def __init__(self, campaign_dir: Path = CAMPAIGN_DIR, *, chunk_size: int = 200, qwen_budget: int = DEFAULT_QWEN_BUDGET, min_chunk: int = 20, pipe_dir: Path = PIPE_DIR,
                  master_staging: Path = STAGING_DB, seed_registry: Path = SEED_REGISTRY, make_runtime=None, aggregate_fn="default", export_every: int = 10, idle_sleep: float = 20.0,
                  max_chunk_failures: int = 5, install_signals: bool = True, worker_kwargs: dict | None = None, error_sleep: float = 60.0,
                  chunk_prefix: str = "camp-c"):
@@ -345,7 +346,7 @@ def main(argv: list[str] | None = None) -> int:
     r = sub.add_parser("run")
     r.add_argument("--campaign-dir", default=str(CAMPAIGN_DIR))
     r.add_argument("--chunk-size", type=int, default=200)
-    r.add_argument("--qwen-budget", type=int, default=QWEN_CEILING)
+    r.add_argument("--qwen-budget", type=int, default=DEFAULT_QWEN_BUDGET)
     r.add_argument("--chunk-prefix", default="camp-c")
     a = ap.parse_args(argv)
     return Processor(Path(a.campaign_dir), chunk_size=a.chunk_size, qwen_budget=a.qwen_budget, chunk_prefix=a.chunk_prefix).run()

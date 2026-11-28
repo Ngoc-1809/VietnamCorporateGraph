@@ -34,7 +34,6 @@ data/registry/*.json.bak
 
 # Phase 6C pipeline jobs (registry copies, caches, SQLite checkpoints)
 data/pipeline/*
-!data/pipeline/*.jsonl
 
 # Phase 6E aggregate (contains evidence sentences); summaries are copied to reports/phase6e
 data/aggregate/
@@ -46,6 +45,7 @@ data/campaign/
 data/graph_preview/
 data/entity_resolution/
 data/final_project/
+data/evaluation/
 data/temp/
 
 # Offline QA replay copies and exports can contain article text and registry data.
@@ -64,3 +64,9 @@ reports/final_project/benchmark_*.csv
 reports/final_project/app_preview.png
 reports/final_project/app_profile_preview.png
 
+
+# Local working notes and agent instructions
+AGENTS.md
+# Evaluation outputs stay local
+reports/evaluation/
+reports/evaluation_report.md

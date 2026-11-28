@@ -5,7 +5,12 @@ import json
 import sqlite3
 
 from vckg.final_project.app import _evidence
-from vckg.final_project.quarantine_aggregate import aggregate, person_overlay, status_for_role
+from vckg.final_project.quarantine_aggregate import (
+    aggregate,
+    person_overlay,
+    resolve_role_org_aliases,
+    status_for_role,
+)
 
 
 def _nodes() -> dict[str, dict]:
@@ -47,7 +52,64 @@ def test_person_overlay_requires_shared_named_org_and_role():
     assert len(groups) == 1
     assert nodes[mapping["p1"]]["identity_status"] == "PROVISIONAL"
     nodes["bank"]["identity_status"] = "PROVISIONAL"
-    assert person_overlay(rows, nodes) == ({}, {})
+    provisional, _ = person_overlay(rows, nodes)
+    assert provisional["p1"] == provisional["p2"]
+    assert nodes[provisional["p1"]]["identity_status"] == "PROVISIONAL"
+
+
+def test_person_overlay_allows_second_singleton_org_but_not_two_competing_groups():
+    nodes = _nodes()
+    nodes["other"] = {"node_id": "other", "name": "Techcombank", "entity_type": "BANK",
+                      "identity_status": "VERIFIED", "aliases": ""}
+    rows = [_role_row("p1", "a1", "Nguyễn Đức Vinh là Tổng Giám đốc VPBank."),
+            _role_row("p2", "a2", "Nguyễn Đức Vinh là Tổng Giám đốc VPBank."),
+            {**_role_row("p1", "a3", "Nguyễn Đức Vinh là Tổng Giám đốc Techcombank."),
+             "object_id": "other"}]
+    mapping, _ = person_overlay(rows, nodes)
+    assert mapping["p1"] == mapping["p2"]
+    nodes["p3"] = {**nodes["p2"], "node_id": "p3"}
+    rows.append({**_role_row("p3", "a4", "Nguyễn Đức Vinh là Tổng Giám đốc Techcombank."),
+                 "object_id": "other"})
+    ambiguous, _ = person_overlay(rows, nodes)
+    assert "p1" not in ambiguous
+
+
+def test_unresolved_role_org_uses_unique_exact_name_and_preserves_source():
+    nodes = _nodes()
+    nodes["text:vpbank"] = {"node_id": "text:vpbank", "name": "VPBank",
+                            "entity_type": "UNRESOLVED_TEXT", "identity_status": "UNKNOWN"}
+    first = {**_role_row("p1", "a1", "Nguyễn Đức Vinh là Tổng Giám đốc VPBank."),
+             "object_id": "text:vpbank"}
+    resolved, audit = resolve_role_org_aliases([(first, first)], nodes)
+    assert resolved[0][1]["object_id"] == "bank"
+    assert resolved[0][0]["object_id"] == "text:vpbank"
+    assert audit[0]["old_node_id"] == "text:vpbank"
+    assert audit[0]["new_node_id"] == "bank"
+    nodes["another-bank"] = {**nodes["bank"], "node_id": "another-bank"}
+    ambiguous, no_audit = resolve_role_org_aliases([(first, first)], nodes)
+    assert ambiguous[0][1]["object_id"] == "text:vpbank"
+    assert no_audit == []
+
+
+def test_unresolved_org_near_another_role_or_stock_code_is_not_relinked():
+    nodes = _nodes()
+    nodes["text:vpbank"] = {"node_id": "text:vpbank", "name": "VPBank",
+                            "entity_type": "UNRESOLVED_TEXT", "identity_status": "UNKNOWN"}
+    wrong_role = {**_role_row("p1", "a1",
+                              "Nguyễn Đức Vinh là Chủ tịch công ty khác, sau đó đến VPBank."),
+                  "relation_type": "CHAIR_OF", "object_id": "text:vpbank"}
+    stock_code = {**_role_row("p1", "a2",
+                              "Nguyễn Đức Vinh là Tổng Giám đốc công ty khác (HOSE: VPBank)."),
+                  "object_id": "text:vpbank"}
+    vice_title = {**_role_row("p1", "a3", "Nguyễn Đức Vinh là Phó Tổng Giám đốc VPBank."),
+                  "object_id": "text:vpbank"}
+    authority_name = {**_role_row("p1", "a4", "Nguyễn Đức Vinh là Chủ tịch UBND tỉnh VPBank."),
+                      "relation_type": "CHAIR_OF", "object_id": "text:vpbank"}
+    resolved, audit = resolve_role_org_aliases([(wrong_role, wrong_role),
+                                                (stock_code, stock_code), (vice_title, vice_title),
+                                                (authority_name, authority_name)], nodes)
+    assert [row["object_id"] for _, row in resolved] == ["text:vpbank"] * 4
+    assert audit == []
 
 
 def test_same_relation_aggregates_statuses_and_preserves_source_reasons():

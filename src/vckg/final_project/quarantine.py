@@ -19,7 +19,7 @@ from vckg.final_project.app import snapshot_dir
 from vckg.final_project.build import OUT, ROOT, SCHEMA, _identity, _read
 from vckg.final_project.generic_repair import VERSION, agency_key, propose
 from vckg.final_project.quarantine_aggregate import VERSION as AGGREGATION_VERSION
-from vckg.final_project.quarantine_aggregate import aggregate
+from vckg.final_project.quarantine_aggregate import aggregate, resolve_role_org_aliases
 
 
 def _network_eligible(row: dict, generic: set[str]) -> bool:
@@ -155,7 +155,9 @@ def build(passed: Path, out_root: Path = OUT) -> dict:
                     row, log = repaired
                     repair_log.append(log)
             prepared.append((original, row))
+    prepared, role_org_log = resolve_role_org_aliases(prepared, nodes)
     selected, evidence, source_uids, pre_to_agg, person_audit, aggregation = aggregate(prepared, nodes)
+    aggregation["role_org_alias_repairs"] = len(role_org_log)
     for log in repair_log:
         log["repaired_edge_uid"] = pre_to_agg[log["repaired_edge_uid"]]
     used = {node for row in selected.values() for node in (row["subject_id"], row["object_id"])}
@@ -271,6 +273,15 @@ def build(passed: Path, out_root: Path = OUT) -> dict:
         writer = csv.DictWriter(file, fieldnames=fields)
         writer.writeheader()
         writer.writerows(repair_log)
+    role_org_path = out / "role_org_alias_log.csv"
+    with role_org_path.open("w", encoding="utf-8-sig", newline="") as file:
+        fields = ["source_edge_uid", "aggregate_edge_uid", "article_id", "source_url",
+                  "old_node_id", "new_node_id", "name", "relation_type", "evidence_text"]
+        writer = csv.DictWriter(file, fieldnames=fields)
+        writer.writeheader()
+        for item in role_org_log:
+            writer.writerow({**{key: item[key] for key in item if key != "prepared_edge_uid"},
+                             "aggregate_edge_uid": pre_to_agg[item["prepared_edge_uid"]]})
     person_path = out / "quarantine_person_groups.json"
     person_path.write_text(json.dumps(person_audit, ensure_ascii=False, indent=2), encoding="utf-8")
     reasons = Counter()
@@ -286,6 +297,7 @@ def build(passed: Path, out_root: Path = OUT) -> dict:
               "aggregation_version": AGGREGATION_VERSION,
               "aggregation": aggregation,
               "person_group_audit": str(person_path),
+              "role_org_alias_audit": str(role_org_path),
               "relation_types": len({row["relation_type"] for row in selected.values()}),
               "generic_name_nodes": len(generic),
               "generic_repair_version": VERSION,

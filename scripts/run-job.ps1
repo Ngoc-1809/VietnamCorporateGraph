@@ -1,4 +1,4 @@
-﻿# Launches a long job FULLY DETACHED from the calling shell/OpenCode (WMI Win32_Process.Create, not a child process).
+# Launches a long job fully detached from the calling shell (WMI Win32_Process.Create, not a child process).
 #   .\scripts\run-job.ps1 -Name phase5-new144 -Command ". .\scripts\enter-project.ps1; uv run python -m vckg.cli process --selection ... --out ..."
 # Files: logs\jobs\<Name>.json (state/pid/heartbeat via file mtime), .out.log, .err.log, .exitcode.
 # Resume: re-run the same job; the pipeline is idempotent (LLM cache, registry upserts, article dedup), finished work is not repeated.

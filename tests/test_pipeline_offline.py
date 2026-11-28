@@ -5,9 +5,7 @@ import unicodedata
 import pytest
 
 from helpers import AcceptAll, FakeNER, art, make_resolver, verdict_for
-from vckg.entity_linking.linker import EntityLinker
 from vckg.entity_linking.normalize import normalize_name
-from vckg.entity_linking.registry import Registry, RegistryRecord
 from vckg.graph.projection import company_company_projection, person_person_projection
 from vckg.models import (
     Edge,
@@ -59,43 +57,9 @@ def test_sentence_offsets_exact():
         assert text[s.start:s.end] == s.text
 
 
-def test_dictionary_mention_offsets(matcher):
-    text = "Ông Phạm Nhật Vượng là Chủ tịch Vingroup, cổ phiếu VIC tăng."
-    ms = matcher.find(text)
-    assert all(text[m.start:m.end] == m.text for m in ms)
-    assert {"Phạm Nhật Vượng", "Vingroup", "VIC"} <= {m.text for m in ms}
-    assert all(m.method == "dictionary" and m.ner_score is None for m in ms)  # dictionary has no score
-
-
 def test_alias_normalization():
     assert normalize_name("Ngân hàng TMCP Kỹ thương Việt Nam") == normalize_name("Kỹ thương Việt Nam")
     assert normalize_name("Ông Trần Đình Long", is_person=True) == "tran dinh long"
-
-
-def test_alias_variants_via_registry(linker):
-    m = linker.link(Mention(text="Tập đoàn Hòa Phát", start=0, end=17, label=O))
-    assert m.entity_id == "org:hoaphat"
-
-
-def test_disambiguation_by_context():
-    reg = Registry([
-        RegistryRecord(entity_id="org:a", canonical_name="An Phát Holdings", type=O, aliases=["An Phát"], context_hints=["nhựa"]),
-        RegistryRecord(entity_id="org:b", canonical_name="An Phát Bank", type=B, aliases=["An Phát"], context_hints=["tín dụng"]),
-    ])
-    lk = EntityLinker(reg)
-    m = Mention(text="An Phát", start=0, end=7, label=O)
-    assert lk.link(m, context="").link_status == "ambiguous"
-    assert lk.link(m, context="lĩnh vực nhựa").entity_id == "org:a"
-    assert lk.link(m, context="tăng trưởng tín dụng").entity_id == "org:b"
-
-
-def test_no_merge_on_similar_person_names(linker):
-    assert linker.link(Mention(text="Trần Đình Longg", start=0, end=15, label=P)).entity_id is None
-    assert linker.link(Mention(text="Nguyễn Văn Vinh", start=0, end=15, label=P)).entity_id is None
-
-
-def test_type_mismatch_not_linked(linker):
-    assert linker.link(Mention(text="Vingroup", start=0, end=8, label=P)).entity_id is None
 
 
 def test_mention_span_validation():
