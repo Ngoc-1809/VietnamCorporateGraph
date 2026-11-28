@@ -48,11 +48,14 @@
     "largest_component_edges": 6901,
     "louvain_communities": 1769,
     "max_k_core": 4,
-    "largest_component_avg_shortest_path": 5.99,
-    "random_graph_avg_shortest_path": 9.73,
+    "max_k_core_nodes": 39,
+    "largest_component_avg_shortest_path": 5.866,
+    "largest_component_diameter": 18,
+    "random_graph_avg_shortest_path": 9.417,
     "largest_component_clustering": 0.055,
-    "random_graph_clustering": 0.00043,
-    "leaf_node_share": 0.732,
+    "random_graph_clustering": 0.00034,
+    "small_world_sigma": 263.15,
+    "leaf_node_share": 0.7318,
     "persons_with_roles_in_2plus_orgs": 455
   }
 }

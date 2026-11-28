@@ -23,9 +23,11 @@ Snapshot `20261129-wave2-all-pf1-merge21`. File đồ thị (CSV + GraphML, khô
 | Câu bằng chứng | 21.313, từ 11.190 bài báo |
 | Thành phần liên thông | 1.708; lớn nhất 5.676 node (56%) |
 | Cộng đồng Louvain | 1.769 |
-| Đường đi ngắn nhất trung bình (thành phần lớn nhất) | ≈ 6,0 (đồ thị ngẫu nhiên cùng kích thước ≈ 9,7) |
-| Hệ số phân cụm (thành phần lớn nhất) | 0,055 (đồ thị ngẫu nhiên ≈ 0,0004) |
-| k-core lớn nhất | 4 |
+| Đường đi ngắn nhất trung bình (thành phần lớn nhất, tính chính xác) | **5,87** (đồ thị ngẫu nhiên G(n,m) cùng kích thước: 9,42) |
+| Đường kính thành phần lớn nhất | 18 |
+| Hệ số phân cụm (thành phần lớn nhất) | 0,055 (đồ thị ngẫu nhiên: 0,00034) |
+| Hệ số thế giới nhỏ σ = (C/C_rand)/(L/L_rand) | ≈ 263 |
+| k-core lớn nhất (hạt nhân) | 4 — 39 node |
 
 Quan hệ: `OWNS_SHARES_IN` 2.972, `CEO_OF` 1.900, `CHAIR_OF` 1.641, `BOARD_MEMBER_OF` 922, `SANCTIONED_BY` 905,
 `PROSECUTED_BY` 522, `ACQUIRED` 505, `PARTNERS_WITH` 462, `FOUNDED` 312, `SUBSIDIARY_OF` 306, `ISSUED_BOND` 222,
@@ -34,14 +36,17 @@ Quan hệ: `OWNS_SHARES_IN` 2.972, `CEO_OF` 1.900, `CHAIR_OF` 1.641, `BOARD_MEMB
 Theo mức xác nhận (`support_tier`): A — bộ ba có ở ≥ 2 bài hoặc được cả luật lẫn LLM trích: 4.179; B — sự kiện xử phạt/khởi
 tố có cơ quan cụ thể: 1.185; B — mẫu luật cấu trúc, một câu: 1.955; C — chỉ LLM, một câu: 3.472.
 
-Đường đi ngắn hơn và phân cụm cao hơn hẳn đồ thị ngẫu nhiên cho thấy tính chất thế giới nhỏ trong thành phần lớn nhất.
+Đường đi ngắn hơn và phân cụm cao hơn hẳn đồ thị ngẫu nhiên (σ ≫ 1) cho thấy tính chất thế giới nhỏ trong thành phần lớn
+nhất. Chi tiết (top PageRank, cộng đồng lớn nhất, thành viên hạt nhân): `exports/vckg-graph-10k/network_stats.json`;
+tính lại bằng `uv run python -m vckg.final_project.network_stats`.
 73% node chỉ có một cạnh: phần lớn công ty và người chỉ xuất hiện một lần trên báo, còn mạng sở hữu có dạng cây; 455 người giữ
 vai trò ở ≥ 2 tổ chức là các cầu nối chính giữa các cụm doanh nghiệp.
 
 ### Bản lõi — 5k
 
 Snapshot `20261129-core-final`: chỉ giữ cạnh tầng A và tầng B sự kiện. **4.915 node, 5.358 cạnh, 13 loại quan hệ**,
-15.389 câu bằng chứng từ 8.518 bài; 644 thành phần liên thông, lớn nhất 3.174 node. Dùng khi cần tập cạnh được xác nhận
+15.389 câu bằng chứng từ 8.518 bài; 644 thành phần liên thông, lớn nhất 3.174 node (đường đi ngắn nhất trung bình 5,57 so
+với 9,09 ở đồ thị ngẫu nhiên, σ ≈ 122). Dùng khi cần tập cạnh được xác nhận
 chặt hơn, ví dụ cho hỏi đáp có trích dẫn.
 
 ## Pipeline
@@ -57,7 +62,8 @@ chặt hơn, ví dụ cho hỏi đáp có trích dẫn.
               -> evidence_gate v4 (phán quyết QA từng câu + luật hậu kiểm + support_tier)
               -> precision_filter v1 -> merge_v2 v2.1 -> ACTIVE.txt
 5. Sử dụng    final_project/app (FastAPI + Sigma.js: chân dung node, đường đi, cộng đồng, GraphRAG có trích dẫn)
-              final_project/edge_eval (lấy mẫu kiểm tra phân tầng, chấm điểm) · neo4j_sync (tùy chọn)
+              final_project/edge_eval (lấy mẫu kiểm tra phân tầng, chấm điểm) · network_stats (thế giới nhỏ, PageRank, cộng đồng, k-core)
+              neo4j_sync: nạp đồ thị vào Neo4j, (:KGEntity)-[:CHAIR_OF|CEO_OF|...]->(:KGEntity)
 ```
 
 Quy tắc chính (chi tiết trong `config/relations.yaml`):
@@ -74,8 +80,8 @@ Dữ liệu đồ thị (có trích đoạn báo) không nằm trên GitHub mà 
 
 | Bản | File | Dung lượng | SHA-256 |
 |---|---|---:|---|
-| 10k (chính) | `vckg-demo-20261129-wave2-all-pf1-merge21.zip` | ≈ 42 MB | `c899143d88940157195b1da1a037e8083c4b4dd4be68e1a19ff536419d95870a` |
-| Lõi 5k | `vckg-demo-20261129-core-final.zip` | ≈ 43 MB | `d61b4f678b9b33817884d180db0d09ea6713244778b19fdc7c575663cdf31a11` |
+| 10k (chính) | `vckg-demo-20261129-wave2-all-pf1-merge21.zip` | ≈ 42 MB | `46baa289ead04487d7c36a7531113daf2f6d5b5ab4adfe9a8524988262e73aa9` |
+| Lõi 5k | `vckg-demo-20261129-core-final.zip` | ≈ 43 MB | `be1db3a410eaf3f5a820b1e3b9ac5ff7190c1f11341e5c7a60b09fa289542b9c` |
 
 Cần Windows PowerShell, Git, Python 3.11 (`py -3.11`) và Internet để cài vài thư viện.
 
@@ -104,14 +110,29 @@ cd T:\VietnamCorporateGraph
 . .\scripts\enter-project.ps1          # bắt buộc trước mọi lệnh python/uv/ollama
 .\scripts\verify-storage.ps1
 .\scripts\setup-env.ps1                # lần đầu
-uv run pytest                          # 436 test offline
+uv run pytest                          # 439 test offline
 uv run ruff check
 
-.\scripts\start-final-project.ps1 -NoNeo4j     # mở đồ thị theo ACTIVE.txt
-.\scripts\rebuild-final-project.ps1            # dựng lại bước 3-4 từ dữ liệu campaign có sẵn (bản 10k)
+.\scripts\start-final-project.ps1              # mở đồ thị theo ACTIVE.txt (kèm nạp Neo4j; -NoNeo4j để bỏ qua)
+.\scripts\rebuild-final-project.ps1 -Neo4j     # dựng lại bước 3-4 từ dữ liệu campaign có sẵn (bản 10k) và nạp Neo4j
 .\scripts\rebuild-final-project.ps1 -Core      # bản lõi
 .\scripts\export-shared-demo.ps1               # đóng gói ZIP demo từ ACTIVE.txt vào dist/
 ```
+
+### Neo4j
+
+Đồ thị được lưu trong Neo4j Community (`runtime\neo4j`, chỉ nghe 127.0.0.1) dưới dạng `(:KGEntity)` và 13 kiểu quan hệ
+(`CHAIR_OF`, `OWNS_SHARES_IN`, ...). Node mang sẵn `pagerank`, `community`, `core_number`, `degree`; quan hệ mang
+`factual_status`, `support_tier`, số câu/bài bằng chứng và URL bài nguồn.
+
+```powershell
+.\scripts\start-neo4j.ps1
+uv run python -m vckg.final_project.neo4j_sync          # nạp snapshot trong ACTIVE.txt (10.134 node, 10.791 quan hệ)
+```
+
+Truy vấn mẫu (thống kê quan hệ, top PageRank, hạt nhân k-core, cộng đồng, chân dung node, đường đi multi-hop, người giữ
+nhiều ghế, cơ quan xử phạt): [`docs/neo4j_queries.cypher`](docs/neo4j_queries.cypher). Mở Neo4j Browser tại
+`http://127.0.0.1:7474` hoặc chạy bằng `cypher-shell`.
 
 Chiến dịch thu thập/NLP (chỉ chạy khi chủ động muốn cào thêm; cần GPU và Ollama `qwen3.5:9b` từ `runtime\ollama`):
 `start-campaign.ps1 [-Resume]`, `status-campaign.ps1`, `monitor-campaign.ps1`, `stop-campaign.ps1`. Việc chạy lâu dùng
@@ -137,7 +158,7 @@ uv run python -m vckg.final_project.edge_eval score data\evaluation\<tên> --lab
 
 ```text
 config/        relations.yaml (mẫu quan hệ, chính sách trạng thái/endpoint), crawl_compliance.yaml, identity_aliases.yaml
-docs/          hướng dẫn chấm cạnh
+docs/          hướng dẫn chấm cạnh, truy vấn Cypher mẫu (neo4j_queries.cypher)
 frontend/      mã nguồn giao diện đồ thị (Sigma.js)
 scripts/       PowerShell: môi trường, campaign, dựng đồ thị, demo, Neo4j
 src/vckg/
@@ -150,7 +171,7 @@ src/vckg/
   final_project/       build, quarantine, unified, name_repair, evidence_gate, precision_filter, merge_v2,
                        edge_eval, app + static, share, neo4j_sync
 tests/         unit test offline (integration test đánh dấu @pytest.mark.integration)
-exports/       vckg-graph-10k/ (nodes.csv, edges.csv, graph.graphml, metrics.json)
+exports/       vckg-graph-10k/ (nodes.csv, edges.csv, graph.graphml, metrics.json, network_stats.json)
 reports/       final/ (báo cáo nộp), campaign summaries
 ```
 

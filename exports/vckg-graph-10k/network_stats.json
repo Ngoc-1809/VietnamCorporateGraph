@@ -1,0 +1,700 @@
+{
+  "version": "network-stats-v1",
+  "snapshot": "20261129-wave2-all-pf1-merge21",
+  "graph": {
+    "nodes": 10134,
+    "edges_directed": 10791,
+    "undirected_pairs": 9667,
+    "density": 0.00018827938526147725,
+    "mean_degree": 1.908,
+    "leaf_share": 0.7318,
+    "degree_assortativity": -0.0434
+  },
+  "components": {
+    "count": 1708,
+    "largest": 5676,
+    "top5": [
+      5676,
+      42,
+      29,
+      29,
+      18
+    ],
+    "pairs": 1242
+  },
+  "small_world": {
+    "nodes": 5676,
+    "edges": 6901,
+    "share_of_graph": 0.5601,
+    "mean_degree": 2.432,
+    "average_shortest_path": 5.866,
+    "diameter": 18,
+    "average_clustering": 0.055,
+    "transitivity": 0.0065,
+    "random_average_shortest_path": 9.417,
+    "random_average_clustering": 0.00034,
+    "theoretical_random_path_ln_n_over_ln_k": 9.728,
+    "sigma": 263.15,
+    "random_trials": 5,
+    "random_bfs_sources": 500
+  },
+  "pagerank_top20": [
+    {
+      "node_id": "org:uy-ban-chung-khoan-nha-nuoc",
+      "name": "Ủy Ban chứng khoán nhà nước",
+      "entity_type": "GOVERNMENT_AGENCY",
+      "degree": 648,
+      "pagerank": 0.041600055832425514,
+      "community": 0,
+      "core_number": 4
+    },
+    {
+      "node_id": "org:vingroup",
+      "name": "Vingroup",
+      "entity_type": "ORGANIZATION",
+      "degree": 69,
+      "pagerank": 0.007301974124032346,
+      "community": 2,
+      "core_number": 4
+    },
+    {
+      "node_id": "org:tong-cuc-thue",
+      "name": "Tổng cục thuế",
+      "entity_type": "GOVERNMENT_AGENCY",
+      "degree": 35,
+      "pagerank": 0.0038065827426261634,
+      "community": 6,
+      "core_number": 3
+    },
+    {
+      "node_id": "org:cuc-thue-tphcm",
+      "name": "Cục thuế TPHCM",
+      "entity_type": "REGULATOR",
+      "degree": 32,
+      "pagerank": 0.0024122938125829513,
+      "community": 19,
+      "core_number": 3
+    },
+    {
+      "node_id": "org:bo-cong-an",
+      "name": "Bộ Công an",
+      "entity_type": "GOVERNMENT_AGENCY",
+      "degree": 52,
+      "pagerank": 0.002411480374322809,
+      "community": 4,
+      "core_number": 3
+    },
+    {
+      "node_id": "repair:agency:inspector:uy-ban-chung-khoan-nha-nuoc",
+      "name": "Thanh tra Chứng khoán Nhà nước",
+      "entity_type": "REGULATOR",
+      "degree": 35,
+      "pagerank": 0.0023180633311891035,
+      "community": 32,
+      "core_number": 3
+    },
+    {
+      "node_id": "org:vinfast",
+      "name": "VinFast",
+      "entity_type": "ORGANIZATION",
+      "degree": 29,
+      "pagerank": 0.002201529072336183,
+      "community": 2,
+      "core_number": 4
+    },
+    {
+      "node_id": "org:cong-an-tinh-phu-tho",
+      "name": "Công an tỉnh Phú Thọ",
+      "entity_type": "GOVERNMENT_AGENCY",
+      "degree": 46,
+      "pagerank": 0.0020711375136002225,
+      "community": 40,
+      "core_number": 1
+    },
+    {
+      "node_id": "org:sai-gon-thuong-tin",
+      "name": "STB",
+      "entity_type": "BANK",
+      "degree": 25,
+      "pagerank": 0.0017953479292914945,
+      "community": 18,
+      "core_number": 4
+    },
+    {
+      "node_id": "org:uy-ban-canh-tranh-quoc-gia",
+      "name": "Ủy ban Cạnh tranh quốc gia",
+      "entity_type": "GOVERNMENT_AGENCY",
+      "degree": 27,
+      "pagerank": 0.0017855698200213853,
+      "community": 5,
+      "core_number": 2
+    },
+    {
+      "node_id": "org:cong-an-tinh-an-giang",
+      "name": "Công an tỉnh An Giang",
+      "entity_type": "GOVERNMENT_AGENCY",
+      "degree": 38,
+      "pagerank": 0.0017123054322736005,
+      "community": 43,
+      "core_number": 1
+    },
+    {
+      "node_id": "org:a-chau",
+      "name": "ACB",
+      "entity_type": "BANK",
+      "degree": 45,
+      "pagerank": 0.0016692868694474273,
+      "community": 25,
+      "core_number": 3
+    },
+    {
+      "node_id": "org:vien-kiem-sat-nhan-dan-toi-cao",
+      "name": "Viện Kiểm sát nhân dân tối cao",
+      "entity_type": "GOVERNMENT_AGENCY",
+      "degree": 48,
+      "pagerank": 0.0016166168772531687,
+      "community": 4,
+      "core_number": 3
+    },
+    {
+      "node_id": "org:sai-gon",
+      "name": "Ngân hàng TMCP Sài Gòn",
+      "entity_type": "BANK",
+      "degree": 42,
+      "pagerank": 0.001474749265266946,
+      "community": 21,
+      "core_number": 3
+    },
+    {
+      "node_id": "org:hang-hai-viet-nam",
+      "name": "MSB",
+      "entity_type": "BANK",
+      "degree": 32,
+      "pagerank": 0.0014482309679873244,
+      "community": 7,
+      "core_number": 3
+    },
+    {
+      "node_id": "org:vinpearl",
+      "name": "CTCP Vinpearl",
+      "entity_type": "ORGANIZATION",
+      "degree": 17,
+      "pagerank": 0.0014201529924084968,
+      "community": 2,
+      "core_number": 2
+    },
+    {
+      "node_id": "org:nam-long",
+      "name": "Nam Long",
+      "entity_type": "ORGANIZATION",
+      "degree": 12,
+      "pagerank": 0.0012451273065123229,
+      "community": 1,
+      "core_number": 2
+    },
+    {
+      "node_id": "org:cong-an-tinh-bac-ninh",
+      "name": "Công an tỉnh Bắc Ninh",
+      "entity_type": "GOVERNMENT_AGENCY",
+      "degree": 27,
+      "pagerank": 0.0012413383255324112,
+      "community": 45,
+      "core_number": 1
+    },
+    {
+      "node_id": "org:xuat-nhap-khau-viet-nam",
+      "name": "Eximbank",
+      "entity_type": "BANK",
+      "degree": 31,
+      "pagerank": 0.0012131761121394551,
+      "community": 13,
+      "core_number": 3
+    },
+    {
+      "node_id": "org:dau-tu-dia-oc-no-va",
+      "name": "NVL",
+      "entity_type": "ORGANIZATION",
+      "degree": 37,
+      "pagerank": 0.0012131573402647403,
+      "community": 31,
+      "core_number": 4
+    }
+  ],
+  "communities": {
+    "count": 1769,
+    "largest": [
+      {
+        "community": 0,
+        "nodes": 673,
+        "top_members": [
+          "Ủy Ban chứng khoán nhà nước",
+          "CTCP Đại Dương",
+          "SVN",
+          "CTCP Dược Danapha",
+          "Danhson VN"
+        ]
+      },
+      {
+        "community": 1,
+        "nodes": 273,
+        "top_members": [
+          "Nam Long",
+          "CTCP Southgate",
+          "NLG",
+          "Điện Máy Xanh",
+          "CTCP Vàng bạc Đá quý Phú Nhuận"
+        ]
+      },
+      {
+        "community": 2,
+        "nodes": 245,
+        "top_members": [
+          "Vingroup",
+          "VinFast",
+          "CTCP Vinpearl",
+          "CTCP Vincom Retail",
+          "Nissan"
+        ]
+      },
+      {
+        "community": 3,
+        "nodes": 230,
+        "top_members": [
+          "REE",
+          "Tập đoàn FPT",
+          "VNM",
+          "RESCO",
+          "GTN"
+        ]
+      },
+      {
+        "community": 4,
+        "nodes": 200,
+        "top_members": [
+          "Bộ Công an",
+          "Viện Kiểm sát nhân dân tối cao",
+          "Viện KSND Tối cao",
+          "Tổng Công ty Đức Giang - CTCP",
+          "Công an tỉnh Lạng Sơn"
+        ]
+      },
+      {
+        "community": 5,
+        "nodes": 184,
+        "top_members": [
+          "Ủy ban Cạnh tranh quốc gia",
+          "GoTo",
+          "Wiz",
+          "Google",
+          "Intel"
+        ]
+      },
+      {
+        "community": 6,
+        "nodes": 180,
+        "top_members": [
+          "Tổng cục thuế",
+          "VGC",
+          "Thắng Lợi Group",
+          "CTCP Thắng Lợi Homes",
+          "CTCP Tập đoàn Gelex"
+        ]
+      },
+      {
+        "community": 7,
+        "nodes": 178,
+        "top_members": [
+          "MSB",
+          "HAH",
+          "VietinBank",
+          "CTCP Cảng Sài Gòn",
+          "Hải An"
+        ]
+      },
+      {
+        "community": 8,
+        "nodes": 141,
+        "top_members": [
+          "CTCP Tập đoàn Thiên Long",
+          "Chính phủ",
+          "Tập đoàn Talanx",
+          "HDI Global SE",
+          "PVI"
+        ]
+      },
+      {
+        "community": 9,
+        "nodes": 135,
+        "top_members": [
+          "YEG",
+          "Thuế TP.Hà Nội",
+          "CTCP Cấp nước Vĩnh Long",
+          "CTCP Chương Dương",
+          "CTCP Nước - Môi Trường Bình Dương"
+        ]
+      }
+    ]
+  },
+  "k_core": {
+    "max_core": 4,
+    "distribution": {
+      "1": 8666,
+      "2": 1147,
+      "3": 282,
+      "4": 39
+    },
+    "max_core_members": [
+      {
+        "node_id": "org:uy-ban-chung-khoan-nha-nuoc",
+        "name": "Ủy Ban chứng khoán nhà nước",
+        "entity_type": "GOVERNMENT_AGENCY",
+        "degree": 648,
+        "pagerank": 0.041600055832425514,
+        "community": 0,
+        "core_number": 4
+      },
+      {
+        "node_id": "org:vingroup",
+        "name": "Vingroup",
+        "entity_type": "ORGANIZATION",
+        "degree": 69,
+        "pagerank": 0.007301974124032346,
+        "community": 2,
+        "core_number": 4
+      },
+      {
+        "node_id": "org:vinfast",
+        "name": "VinFast",
+        "entity_type": "ORGANIZATION",
+        "degree": 29,
+        "pagerank": 0.002201529072336183,
+        "community": 2,
+        "core_number": 4
+      },
+      {
+        "node_id": "org:sai-gon-thuong-tin",
+        "name": "STB",
+        "entity_type": "BANK",
+        "degree": 25,
+        "pagerank": 0.0017953479292914945,
+        "community": 18,
+        "core_number": 4
+      },
+      {
+        "node_id": "org:dau-tu-dia-oc-no-va",
+        "name": "NVL",
+        "entity_type": "ORGANIZATION",
+        "degree": 37,
+        "pagerank": 0.0012131573402647403,
+        "community": 31,
+        "core_number": 4
+      },
+      {
+        "node_id": "org:quan-doi",
+        "name": "Ngân hàng TMCP Quân Đội",
+        "entity_type": "BANK",
+        "degree": 27,
+        "pagerank": 0.0009088976962338516,
+        "community": 22,
+        "core_number": 4
+      },
+      {
+        "node_id": "org:cong-thuong-viet-nam",
+        "name": "VietinBank",
+        "entity_type": "BANK",
+        "degree": 44,
+        "pagerank": 0.0008098297138950732,
+        "community": 7,
+        "core_number": 4
+      },
+      {
+        "node_id": "org:dau-tu-dia-oc-nova",
+        "name": "Novaland",
+        "entity_type": "ORGANIZATION",
+        "degree": 20,
+        "pagerank": 0.0007429395228020244,
+        "community": 31,
+        "core_number": 4
+      },
+      {
+        "node_id": "org:dien-may-xanh",
+        "name": "Điện Máy Xanh",
+        "entity_type": "ORGANIZATION",
+        "degree": 13,
+        "pagerank": 0.0006110611791111906,
+        "community": 1,
+        "core_number": 4
+      },
+      {
+        "node_id": "org:vinenergo",
+        "name": "VinEnergo",
+        "entity_type": "ORGANIZATION",
+        "degree": 10,
+        "pagerank": 0.0006093820039098317,
+        "community": 2,
+        "core_number": 4
+      },
+      {
+        "node_id": "org:fpt",
+        "name": "Tập đoàn FPT",
+        "entity_type": "ORGANIZATION",
+        "degree": 28,
+        "pagerank": 0.0005885859853014438,
+        "community": 3,
+        "core_number": 4
+      },
+      {
+        "node_id": "org:sua-viet-nam",
+        "name": "VNM",
+        "entity_type": "ORGANIZATION",
+        "degree": 22,
+        "pagerank": 0.0005884170013731197,
+        "community": 3,
+        "core_number": 4
+      },
+      {
+        "node_id": "org:dat-xanh",
+        "name": "DXG",
+        "entity_type": "ORGANIZATION",
+        "degree": 30,
+        "pagerank": 0.0005671839802798,
+        "community": 1,
+        "core_number": 4
+      },
+      {
+        "node_id": "org:dau-tu-the-gioi-di-dong",
+        "name": "CTCP Đầu tư Thế Giới Di Động",
+        "entity_type": "ORGANIZATION",
+        "degree": 15,
+        "pagerank": 0.0005313492476382116,
+        "community": 1,
+        "core_number": 4
+      },
+      {
+        "node_id": "org:gtnfoods",
+        "name": "GTN",
+        "entity_type": "ORGANIZATION",
+        "degree": 10,
+        "pagerank": 0.0005249830962582548,
+        "community": 3,
+        "core_number": 4
+      },
+      {
+        "node_id": "org:pham-nhat-vuong",
+        "name": "Tập đoàn Phạm Nhật Vượng",
+        "entity_type": "ORGANIZATION",
+        "degree": 18,
+        "pagerank": 0.0005131790892029588,
+        "community": 2,
+        "core_number": 4
+      },
+      {
+        "node_id": "org:chan-nuoi-viet-nam",
+        "name": "Tổng Công ty Chăn Nuôi Việt Nam - CTCP",
+        "entity_type": "ORGANIZATION",
+        "degree": 5,
+        "pagerank": 0.0003715149979888933,
+        "community": 3,
+        "core_number": 4
+      },
+      {
+        "node_id": "org:v-green",
+        "name": "V-GREEN",
+        "entity_type": "ORGANIZATION",
+        "degree": 11,
+        "pagerank": 0.00035365344250981405,
+        "community": 2,
+        "core_number": 4
+      },
+      {
+        "node_id": "org:the-gioi-di-dong",
+        "name": "Thế Giới Di Động",
+        "entity_type": "ORGANIZATION",
+        "degree": 17,
+        "pagerank": 0.00033011282988999903,
+        "community": 1,
+        "core_number": 4
+      },
+      {
+        "node_id": "org:mwg",
+        "name": "MWG",
+        "entity_type": "ORGANIZATION",
+        "degree": 9,
+        "pagerank": 0.00031754513251443315,
+        "community": 1,
+        "core_number": 4
+      },
+      {
+        "node_id": "org:vinspeed",
+        "name": "VinSpeed",
+        "entity_type": "ORGANIZATION",
+        "degree": 10,
+        "pagerank": 0.00029662511934758657,
+        "community": 2,
+        "core_number": 4
+      },
+      {
+        "node_id": "org:ha-do",
+        "name": "CTCP Tập đoàn Hà Đô",
+        "entity_type": "ORGANIZATION",
+        "degree": 15,
+        "pagerank": 0.00028842982304085545,
+        "community": 9,
+        "core_number": 4
+      },
+      {
+        "node_id": "org:hang-khong-viet-nam",
+        "name": "Vietnam Airlines",
+        "entity_type": "ORGANIZATION",
+        "degree": 9,
+        "pagerank": 0.00028554092405952647,
+        "community": 3,
+        "core_number": 4
+      },
+      {
+        "node_id": "org:novagroup",
+        "name": "NovaGroup",
+        "entity_type": "ORGANIZATION",
+        "degree": 11,
+        "pagerank": 0.0002745359443112877,
+        "community": 31,
+        "core_number": 4
+      },
+      {
+        "node_id": "org:dau-tu-va-kinh-doanh-von-nha-nuoc",
+        "name": "Tổng Công ty Đầu tư và Kinh doanh Vốn Nhà nước",
+        "entity_type": "ORGANIZATION",
+        "degree": 29,
+        "pagerank": 0.0002683251898341491,
+        "community": 3,
+        "core_number": 4
+      },
+      {
+        "node_id": "org:giong-bo-sua-moc-chau",
+        "name": "Mộc Châu Milk",
+        "entity_type": "ORGANIZATION",
+        "degree": 4,
+        "pagerank": 0.00023476357167883993,
+        "community": 3,
+        "core_number": 4
+      },
+      {
+        "node_id": "org:idico",
+        "name": "Idico",
+        "entity_type": "ORGANIZATION",
+        "degree": 11,
+        "pagerank": 0.00014673606507211272,
+        "community": 2,
+        "core_number": 4
+      },
+      {
+        "node_id": "org:ban-le-ky-thuat-so-fpt",
+        "name": "FPT Retail",
+        "entity_type": "ORGANIZATION",
+        "degree": 10,
+        "pagerank": 0.00013629644942708368,
+        "community": 13,
+        "core_number": 4
+      },
+      {
+        "node_id": "org:pyn-elite-fund",
+        "name": "PYN Elite Fund",
+        "entity_type": "ORGANIZATION",
+        "degree": 21,
+        "pagerank": 9.756106630380722e-05,
+        "community": 9,
+        "core_number": 4
+      },
+      {
+        "node_id": "org:dragon-capital",
+        "name": "Dragon Capital",
+        "entity_type": "ORGANIZATION",
+        "degree": 44,
+        "pagerank": 9.060501876533055e-05,
+        "community": 1,
+        "core_number": 4
+      },
+      {
+        "node_id": "org:diamond-properties",
+        "name": "CTCP Diamond Properties",
+        "entity_type": "ORGANIZATION",
+        "degree": 6,
+        "pagerank": 7.289136071260203e-05,
+        "community": 31,
+        "core_number": 4
+      },
+      {
+        "node_id": "org:ctbc-vietnam-equity-fund",
+        "name": "CTBC Vietnam Equity Fund",
+        "entity_type": "ORGANIZATION",
+        "degree": 4,
+        "pagerank": 5.27070561379796e-05,
+        "community": 13,
+        "core_number": 4
+      },
+      {
+        "node_id": "org:norges-bank",
+        "name": "Norges Bank",
+        "entity_type": "BANK",
+        "degree": 10,
+        "pagerank": 5.27070561379796e-05,
+        "community": 1,
+        "core_number": 4
+      },
+      {
+        "node_id": "person:bui-cao-nhat-quan@art:03e5698739311017",
+        "name": "Bùi Cao Nhật Quân",
+        "entity_type": "PERSON",
+        "degree": 5,
+        "pagerank": 5.27070561379796e-05,
+        "community": 31,
+        "core_number": 4
+      },
+      {
+        "node_id": "person:bui-thanh-nhon@art:01f7a17d0ef76c4e",
+        "name": "Bùi Thành Nhơn",
+        "entity_type": "PERSON",
+        "degree": 4,
+        "pagerank": 5.27070561379796e-05,
+        "community": 31,
+        "core_number": 4
+      },
+      {
+        "node_id": "person:doan-van-hieu-em@art:12acdb888a0566c4",
+        "name": "Đoàn Văn Hiểu Em",
+        "entity_type": "PERSON",
+        "degree": 4,
+        "pagerank": 5.27070561379796e-05,
+        "community": 1,
+        "core_number": 4
+      },
+      {
+        "node_id": "person:nguyen-duc-tai@art:0aa8d188a5f1f187",
+        "name": "Nguyễn Đức Tài",
+        "entity_type": "PERSON",
+        "degree": 5,
+        "pagerank": 5.27070561379796e-05,
+        "community": 1,
+        "core_number": 4
+      },
+      {
+        "node_id": "person:pham-nhat-quan-anh@art:c81857dc372f7f56",
+        "name": "Phạm Nhật Quân Anh",
+        "entity_type": "PERSON",
+        "degree": 10,
+        "pagerank": 5.27070561379796e-05,
+        "community": 2,
+        "core_number": 4
+      },
+      {
+        "node_id": "person:pham-nhat-vuong@art:691987842a52050f",
+        "name": "Phạm Nhật Vượng",
+        "entity_type": "PERSON",
+        "degree": 6,
+        "pagerank": 5.27070561379796e-05,
+        "community": 2,
+        "core_number": 4
+      }
+    ]
+  }
+}

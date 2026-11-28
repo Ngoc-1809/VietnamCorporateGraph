@@ -171,7 +171,12 @@ async function loadMode() {
       <div><b>${num(metrics.display_edge_count ?? metrics.edge_count)}</b><span>quan hệ duy nhất</span></div>
       <div><b>${num(metrics.relation_types)}</b><span>loại quan hệ</span></div>
       <div><b>${num(metrics.analysis.largest_component)}</b><span>node trong thành phần lớn nhất</span></div>`;
-    $('#mode-note').textContent = `Một đồ thị gồm ${num(metrics.edge_count)} quan hệ duy nhất từ báo chí; các bản ghi trùng được gộp và giữ bằng chứng. Chất lượng chưa được đo bằng gold.`;
+    const sw = metrics.small_world;
+    $('#mode-note').textContent = `Một đồ thị gồm ${num(metrics.edge_count)} quan hệ duy nhất từ báo chí; các bản ghi trùng được gộp và giữ bằng chứng.`
+      + (sw ? ` Thành phần lớn nhất (${num(sw.nodes)} node): đường đi ngắn nhất trung bình ${num(sw.average_shortest_path, 2)}`
+        + ` so với ${num(sw.random_average_shortest_path, 2)} ở đồ thị ngẫu nhiên cùng kích thước, hệ số phân cụm`
+        + ` ${num(sw.average_clustering, 3)} so với ${num(sw.random_average_clustering, 5)}, đường kính ${num(sw.diameter)}`
+        + ` — mạng có tính chất thế giới nhỏ (σ ≈ ${num(sw.sigma, 0)}).` : '');
     $('#quality-badge').textContent = 'HỢP NHẤT';
     $('#legend-relation').textContent = 'Quan hệ';
     $('#snapshot').textContent = `Snapshot: ${metrics.snapshot_id || 'không rõ'}`;

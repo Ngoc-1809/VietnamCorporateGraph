@@ -1,9 +1,10 @@
 # Rebuild the final graph from the local campaign data (no crawler, no GPU unless ER v2 calls Qwen for advice).
 # Chain: preview -> ER v2 -> passed build -> quarantine -> unified -> name repair -> evidence gate v4
-#        -> precision filter v1 -> merge v2.1 -> ACTIVE.txt
+#        -> precision filter v1 -> merge v2.1 -> network statistics -> (Neo4j) -> ACTIVE.txt
 # Every step writes a NEW snapshot under data/final_project; earlier snapshots are never modified.
 # -Core keeps only corroborated (tier A) and single-event (tier B, sanction/prosecution) edges: the high-precision core.
-param([switch]$NoQwen, [switch]$KeepActive, [switch]$Core)
+# -Neo4j also imports the result into the local Neo4j as (:KGEntity)-[:<PREDICATE>]->(:KGEntity).
+param([switch]$NoQwen, [switch]$KeepActive, [switch]$Core, [switch]$Neo4j)
 $ErrorActionPreference = 'Stop'
 $projectRoot = 'T:\VietnamCorporateGraph'
 Set-Location -LiteralPath $projectRoot
@@ -41,6 +42,11 @@ Invoke-Step 'evidence gate v4' { uv run python -m vckg.final_project.evidence_ga
 Invoke-Step 'precision filter v1' { uv run python -m vckg.final_project.precision_filter "data\final_project\$sid-$tag-evgate-v4" --name "$sid-$tag-evgate-v4-pf1" }
 Invoke-Step 'merge v2.1' { uv run python -m vckg.final_project.merge_v2 "data\final_project\$sid-$tag-evgate-v4-pf1" --name "$sid-$tag-final" }
 $final = Join-Path $projectRoot "data\final_project\$sid-$tag-final"
+Invoke-Step 'network statistics' { uv run python -m vckg.final_project.network_stats $final }
+if ($Neo4j) {
+    .\scripts\start-neo4j.ps1
+    Invoke-Step 'Neo4j import (KGEntity)' { uv run python -m vckg.final_project.neo4j_sync --snapshot $final }
+}
 if ($KeepActive) { Restore-Active } else { Set-Content -LiteralPath $activeFile -Value $final -NoNewline -Encoding ascii }
 Write-Host "Final snapshot: $final"
 Write-Host "Metrics: $final\derived\unified_metrics.json"
