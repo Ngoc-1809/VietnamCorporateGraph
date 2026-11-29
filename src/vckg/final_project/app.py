@@ -24,6 +24,7 @@ from vckg.final_project.graph_view import communities as graph_communities
 from vckg.final_project.graph_view import options as graph_options
 from vckg.final_project.graph_view import overview as graph_overview
 from vckg.final_project.graph_view import subgraph as graph_subgraph
+from vckg.final_project.relation_paths import find_relation, neo4j_check, snapshot_graph
 from vckg.final_project.unified import derived_dir
 
 STATIC = Path(__file__).parent / "static"
@@ -191,6 +192,92 @@ class AskRequest(BaseModel):
 
 app = FastAPI(title="VCKG · Chân dung node", docs_url="/api/docs")
 app.mount("/fonts", StaticFiles(directory=STATIC / "fonts"), name="fonts")
+
+
+def _qwen(prompt: str, source_count: int) -> str | None:
+    """Ask the local Qwen 3.5 9B for a cited answer; None when Ollama is off or the answer cites unknown sources."""
+    if os.environ.get("VCKG_DISABLE_OLLAMA") == "1":
+        return None
+    try:
+        response = httpx.post(os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434") + "/api/chat",
+                              json={"model": "qwen3.5:9b", "stream": False, "think": False,
+                                    "messages": [{"role": "user", "content": prompt}],
+                                    "options": {"temperature": 0, "num_predict": 400}}, timeout=90)
+        response.raise_for_status()
+        answer = response.json()["message"]["content"].strip()
+    except (httpx.HTTPError, KeyError, ValueError):
+        return None
+    return answer if _cites_retrieved_sources(answer, source_count) else None
+
+
+def _first_source(connection: sqlite3.Connection, edge_uid: str) -> dict:
+    row = connection.execute("SELECT source_url,publisher,published_at FROM evidence WHERE edge_uid=? "
+                             "ORDER BY published_at DESC LIMIT 1", (edge_uid,)).fetchone()
+    return dict(row) if row else {}
+
+
+@app.get("/api/relation")
+def relation(start_id: str, target_id: str, k: int = Query(5, ge=1, le=10), max_hops: int = Query(4, ge=1, le=6),
+             exclude_authorities: bool = True, current_only: bool = False, corroborated_only: bool = False,
+             predicates: Annotated[list[str] | None, Query()] = None):
+    """Several shortest paths between two nodes, with filters, path strength, key intermediaries and shared neighbours."""
+    path = derived_dir(snapshot_dir()) / "unified.sqlite"
+    if not path.exists():
+        raise HTTPException(503, "Chưa có graph hợp nhất.")
+    graph = snapshot_graph(path)
+    wanted = frozenset(predicates) if predicates else None
+    try:
+        result = find_relation(graph, start_id, target_id, k=k, max_hops=max_hops, exclude_authorities=exclude_authorities,
+                               predicates=wanted, current_only=current_only, corroborated_only=corroborated_only)
+    except KeyError as missing:
+        raise HTTPException(404, f"Không tìm thấy node {missing}") from None
+    with db("unified") as connection:
+        for item in result["paths"]:
+            for hop in item["edges"]:
+                hop["source"] = _first_source(connection, hop["edge_uid"])
+    result["backend"] = "NetworkX trên snapshot SQLite"
+    if result["paths"] and os.environ.get("VCKG_DISABLE_NEO4J") != "1":
+        check = neo4j_check(mode_metrics("unified")["snapshot_id"], start_id, target_id, max_hops,
+                            exclude_authorities, wanted)
+        if check:
+            result["neo4j"] = {**check, "agrees": check["hops"] == result["shortest_hops"]}
+            result["backend"] += " · đối chiếu Neo4j"
+    return result
+
+
+class ExplainRequest(BaseModel):
+    start_id: str
+    target_id: str
+    edge_uids: list[str] = Field(min_length=1, max_length=8)
+    question: str = Field(default="", max_length=600)
+
+
+@app.post("/api/relation/explain")
+def explain_relation(request: ExplainRequest):
+    """Explain one chosen path with the local small language model, citing only the evidence on that path."""
+    with db("unified") as connection:
+        start, target = _node(connection, request.start_id), _node(connection, request.target_id)
+        sources, facts = [], []
+        for index, uid in enumerate(request.edge_uids, 1):
+            row = connection.execute("SELECT e.*, s.name AS subject_name, o.name AS object_name FROM edges e "
+                                     "JOIN nodes s ON s.node_id=e.subject_id JOIN nodes o ON o.node_id=e.object_id "
+                                     "WHERE e.edge_uid=?", (uid,)).fetchone()
+            if row is None:
+                raise HTTPException(404, f"Không tìm thấy cạnh {uid}")
+            evidence = _evidence(connection, uid, limit=2, mode="unified", path_only=True)
+            facts.append(f"[{index}] {row['subject_name']} --{row['predicate']}--> {row['object_name']}; "
+                         f"trạng thái {row['factual_status']}; " + " | ".join(e["evidence_text"][:600] for e in evidence))
+            sources.append({"number": index, "edge_uid": uid, "subject": row["subject_name"], "predicate": row["predicate"],
+                            "object": row["object_name"], "evidence": evidence})
+    question = request.question or f"{start['name']} liên hệ với {target['name']} như thế nào?"
+    prompt = (f"A = {start['name']}; B = {target['name']}. Đường liên hệ được chọn có {len(facts)} cạnh, theo đúng thứ tự dưới đây. "
+              "Giải thích bằng tiếng Việt, 3-5 câu, chỉ dựa vào các cạnh và trích dẫn báo dưới đây: A nối với B qua những ai, "
+              "mỗi bước là quan hệ gì. Nói rõ đây là liên hệ gián tiếp trên đồ thị nếu có nhiều bước, không suy ra quan hệ trực "
+              "tiếp giữa A và B. Không thêm node hay quan hệ không có trong dữ kiện. Gắn số nguồn [1], [2]... cho từng mệnh đề.\n"
+              f"Câu hỏi: {question}\nDữ kiện:\n" + "\n".join(facts))
+    answer = _qwen(prompt, len(sources))
+    return {"answer": answer or f"Đường {len(sources)} bước. Xem chứng cứ [1]–[{len(sources)}] bên dưới.",
+            "model_used": bool(answer), "sources": sources}
 
 
 @app.get("/")
@@ -410,22 +497,9 @@ def ask(request: AskRequest):
                   "không tự thêm nút trung gian, đổi vai A/B hoặc sửa tên node được cung cấp. "
                   "Gắn số nguồn [1], [2], [3] cho từng mệnh đề. Nếu chứng cứ không đủ, nói không đủ.\n"
                   f"Câu hỏi: {request.question}\nDữ kiện:\n" + "\n".join(facts))
-        if os.environ.get("VCKG_DISABLE_OLLAMA") == "1":
-            route = " → ".join(n["name"] for n in graph_path["nodes"])
-            return {"answer": f"Đường liên hệ {graph_path['hops']} bước: {route}. "
-                              f"Xem chứng cứ [1]–[{len(sources)}].",
-                    "path": graph_path, "sources": sources, "model_used": False}
-        try:
-            response = httpx.post(os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434") + "/api/chat",
-                                  json={"model": "qwen3.5:9b", "stream": False, "think": False,
-                                        "messages": [{"role": "user", "content": prompt}],
-                                        "options": {"temperature": 0, "num_predict": 350}}, timeout=90)
-            response.raise_for_status()
-            answer = response.json()["message"]["content"].strip()
-            if not _cites_retrieved_sources(answer, len(sources)):
-                raise ValueError("Qwen answer omitted or invented a source number")
+        answer = _qwen(prompt, len(sources))
+        if answer:
             return {"answer": answer, "path": graph_path, "sources": sources, "model_used": True}
-        except (httpx.HTTPError, KeyError, ValueError):
-            answer = " → ".join(n["name"] for n in graph_path["nodes"])
-            return {"answer": f"Đường liên hệ {graph_path['hops']} bước: {answer}. Xem chứng cứ [1]–[{len(sources)}].",
-                    "path": graph_path, "sources": sources, "model_used": False}
+        route = " → ".join(n["name"] for n in graph_path["nodes"])
+        return {"answer": f"Đường liên hệ {graph_path['hops']} bước: {route}. Xem chứng cứ [1]–[{len(sources)}].",
+                "path": graph_path, "sources": sources, "model_used": False}

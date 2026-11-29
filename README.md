@@ -97,7 +97,16 @@ giải nén. `http://127.0.0.1:8765/api/health` phải trả `ok: true`. Nếu P
 `Set-ExecutionPolicy -Scope Process Bypass`. Không có Ollama thì phần trả lời đường đi vẫn có đồ thị và dẫn chứng, chỉ
 không có câu diễn đạt do Qwen sinh.
 
-Giao diện: **Tổng quan** theo cộng đồng, **Toàn mạng**, **Cộng đồng**, **Quanh node**; lọc theo loại thực thể/quan hệ,
+**Quan hệ 2 node** (nút "Tìm quan hệ 2 node" hoặc từ chân dung một node): chọn hai thực thể, ứng dụng tìm tối đa 10 đường
+ngắn nhất (tối đa 6 bước) và cho biết mỗi đường đi qua những ai, bằng quan hệ gì, chiều nào, bao nhiêu bài báo. Có thể chỉ
+đi qua một nhóm quan hệ (lãnh đạo, sở hữu, tín dụng, hợp tác, xử phạt), bỏ qua cơ quan nhà nước (tránh nối hai công ty chỉ
+vì cùng bị một cơ quan xử phạt), chỉ lấy quan hệ đang hiệu lực hoặc cạnh được xác nhận chắc. Mỗi đường có độ mạnh (từ số bài
+báo, mức xác nhận và trạng thái của từng cạnh); kèm **node trung gian then chốt** (tỉ lệ đường ngắn nhất đi qua), **điểm
+chung trực tiếp** của hai node và đối chiếu số bước ngắn nhất bằng Cypher `allShortestPaths` trên Neo4j. Đường được chọn tô
+màu trên đồ thị; nút "Giải thích đường này" nhờ Qwen 3.5 9B tóm tắt đường đi, chỉ dựa vào câu bằng chứng của các cạnh trên
+đường. API: `GET /api/relation`, `POST /api/relation/explain`; liên kết chia sẻ dạng `/?view=relation&a=<node_id>&b=<node_id>`.
+
+Các chế độ khác: **Tổng quan** theo cộng đồng, **Toàn mạng**, **Cộng đồng**, **Quanh node**; lọc theo loại thực thể/quan hệ,
 bậc và độ sâu; click node/cạnh để xem URL và câu bằng chứng. Mã giao diện ở `frontend/main.js`, bản build sẵn ở
 `src/vckg/final_project/static/app.js` (build lại: `npm ci --prefix frontend` rồi `npm run build --prefix frontend`).
 
@@ -110,7 +119,7 @@ cd T:\VietnamCorporateGraph
 . .\scripts\enter-project.ps1          # bắt buộc trước mọi lệnh python/uv/ollama
 .\scripts\verify-storage.ps1
 .\scripts\setup-env.ps1                # lần đầu
-uv run pytest                          # 439 test offline
+uv run pytest                          # 443 test offline
 uv run ruff check
 
 .\scripts\start-final-project.ps1              # mở đồ thị theo ACTIVE.txt (kèm nạp Neo4j; -NoNeo4j để bỏ qua)
