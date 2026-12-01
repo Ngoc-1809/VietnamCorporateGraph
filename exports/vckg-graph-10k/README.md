@@ -1,11 +1,11 @@
 # VCKG — bản đồ thị 10k
 
-Bản đồ thị chính của dự án (`20261201-kg-full-v23`), xuất từ SQLite mà giao diện web đọc.
+Bản đồ thị chính của dự án (`20261201-kg-full-v24`), xuất từ SQLite mà giao diện web đọc.
 
 | File | Nội dung |
 |---|---|
-| `nodes.csv` | 9.864 thực thể: `node_id`, tên, loại, trạng thái định danh, bí danh, bậc, PageRank, cộng đồng Louvain, k-core, thành phần liên thông |
-| `edges.csv` | 10.343 quan hệ: chủ thể, loại quan hệ, đối tượng, trạng thái, tầng xác nhận, số câu/bài bằng chứng, URL các bài báo nguồn, ngày đăng sớm nhất/muộn nhất |
+| `nodes.csv` | 9.994 thực thể: `node_id`, tên, loại, trạng thái định danh, bí danh, bậc, PageRank, cộng đồng Louvain, k-core, thành phần liên thông |
+| `edges.csv` | 10.505 quan hệ: chủ thể, loại quan hệ, đối tượng, trạng thái, tầng xác nhận, số câu/bài bằng chứng, URL các bài báo nguồn, ngày đăng sớm nhất/muộn nhất |
 | `graph.graphml` | cùng dữ liệu dạng đồ thị có hướng (mở bằng Gephi, Cytoscape, NetworkX) |
 | `metrics.json` | các chỉ số đồ thị |
 | `network_stats.json` | thế giới nhỏ, top PageRank, cộng đồng lớn nhất, hạt nhân k-core |
