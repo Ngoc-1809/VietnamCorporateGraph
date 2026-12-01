@@ -110,6 +110,23 @@ chung trực tiếp** của hai node và đối chiếu số bước ngắn nh�
 màu trên đồ thị; nút "Giải thích đường này" nhờ Qwen 3.5 9B tóm tắt đường đi, chỉ dựa vào câu bằng chứng của các cạnh trên
 đường. API: `GET /api/relation`, `POST /api/relation/explain`; liên kết chia sẻ dạng `/?view=relation&a=<node_id>&b=<node_id>`.
 
+**Quan hệ đặc biệt** (tab "Đặc biệt"): những quan hệ khác thường mà cấu trúc mạng làm lộ ra, thay vì các quan hệ hiển
+nhiên trong cùng một tập đoàn. Phân tích chạy trên mạng doanh nghiệp (người, công ty, ngân hàng; bỏ cơ quan nhà nước, trái
+phiếu và cạnh xử phạt/khởi tố), chia thành các cụm bằng Louvain; quan hệ trong cùng cụm hoặc giữa hai tên cùng thương hiệu
+(Masan Group / Masan Consumer) không được tính. Bốn loại:
+
+- **Cầu nối**: cạnh nối hai cụm khác nhau mà hai đầu không có đối tác chung; xếp theo mức hiếm của liên kết giữa hai cụm và
+  khoảng cách giữa hai đầu nếu bỏ cạnh đó (cầu nối cục bộ theo Granovetter, lỗ hổng cấu trúc theo Burt).
+- **Người kết nối**: một người ngồi ghế ở các tổ chức thuộc cụm khác nhau, vốn không liên hệ (hoặc rất xa) nếu không có
+  người đó.
+- **Nhiều mặt**: hai tổ chức vừa sở hữu, vừa tín dụng, vừa hợp tác với nhau.
+- **Sở hữu vòng**: A sở hữu B, B (qua C, D) sở hữu lại A; vòng hai bên chỉ tính khi cả hai chiều đều là sở hữu cổ phần
+  hoặc mua lại.
+
+Mặc định chỉ dùng cạnh xác nhận chéo hoặc trích bằng luật/sự kiện, vì cạnh bất thường cũng là loại dễ trích sai nhất; cạnh
+chỉ do LLM trích là tùy chọn. Mỗi kết quả có lý do, câu bằng chứng, đồ thị nhỏ minh họa và nút tìm đường giữa hai đầu.
+API: `GET /api/special?kind=bridge|interlock|multiplex|cycle&include_llm=false`; liên kết dạng `/?view=special&kind=bridge`.
+
 Các chế độ khác: **Tổng quan** theo cộng đồng, **Toàn mạng**, **Cộng đồng**, **Quanh node**; lọc theo loại thực thể/quan hệ,
 bậc và độ sâu; click node/cạnh để xem URL và câu bằng chứng. Mã giao diện ở `frontend/main.js`, bản build sẵn ở
 `src/vckg/final_project/static/app.js` (build lại: `npm ci --prefix frontend` rồi `npm run build --prefix frontend`).
@@ -123,11 +140,11 @@ cd T:\VietnamCorporateGraph
 . .\scripts\enter-project.ps1          # bắt buộc trước mọi lệnh python/uv/ollama
 .\scripts\verify-storage.ps1
 .\scripts\setup-env.ps1                # lần đầu
-uv run pytest                          # 434 test offline
+uv run pytest                          # 449 test offline
 uv run ruff check
 
 .\scripts\start-final-project.ps1              # mở đồ thị theo ACTIVE.txt (kèm nạp Neo4j; -NoNeo4j để bỏ qua)
-.\scripts\rebuild-final-project.ps1 -Neo4j     # dựng lại bước 3-4 từ dữ liệu campaign có sẵn (bản 10k) và nạp Neo4j
+.\scripts\rebuild-final-project.ps1 -Neo4j     # dựng lại bước 3-4 từ dữ liệu campaign có sẵn (bản 10k), nạp Neo4j, chạy GDS
 .\scripts\rebuild-final-project.ps1 -Core      # bản lõi
 .\scripts\export-shared-demo.ps1               # đóng gói ZIP demo từ ACTIVE.txt vào dist/
 ```
@@ -141,10 +158,19 @@ uv run ruff check
 ```powershell
 .\scripts\start-neo4j.ps1
 uv run python -m vckg.final_project.neo4j_sync          # nạp snapshot trong ACTIVE.txt (10.134 node, 10.791 quan hệ)
+uv run python -m vckg.final_project.neo4j_sync --gds    # nạp rồi chạy thuật toán ngay trong Neo4j
 ```
 
+Thuật toán mạng chạy trực tiếp trong Neo4j bằng Graph Data Science (bản Community đi kèm Neo4j, plugin trong
+`runtime\neo4j\plugins`): PageRank, thành phần liên thông (WCC), Louvain, k-core và betweenness, ghi lại vào node dưới dạng
+`gds_pagerank`, `gds_component`, `gds_community`, `gds_core`, `gds_betweenness`. Lệnh `--gds` đồng thời đối chiếu với kết
+quả NetworkX của bản dựng và ghi `derived/neo4j_gds.json`: PageRank tương quan hạng Spearman 0,9999, thành phần liên thông và
+k-core trùng hoàn toàn, Louvain ra số cộng đồng gần bằng (Louvain phụ thuộc thứ tự duyệt nên hai cài đặt không bao giờ trùng
+hẳn; chỉ số ARI khoảng 0,83). Nạp lại cùng một snapshot sẽ thay thế bản đã nạp trước đó.
+
 Truy vấn mẫu (thống kê quan hệ, top PageRank, hạt nhân k-core, cộng đồng, chân dung node, đường đi multi-hop, người giữ
-nhiều ghế, cơ quan xử phạt): [`docs/neo4j_queries.cypher`](docs/neo4j_queries.cypher). Mở Neo4j Browser tại
+nhiều ghế, cơ quan xử phạt; các bước GDS viết bằng Cypher, kể cả đường ngắn nhất có trọng số Dijkstra):
+[`docs/neo4j_queries.cypher`](docs/neo4j_queries.cypher). Mở Neo4j Browser tại
 `http://127.0.0.1:7474` hoặc chạy bằng `cypher-shell`.
 
 Chiến dịch thu thập/NLP (chỉ chạy khi chủ động muốn cào thêm; cần GPU và Ollama `qwen3.5:9b` từ `runtime\ollama`):
@@ -183,7 +209,8 @@ src/vckg/
   entity_resolution/   Global ER v2
   kg/                  dựng đồ thị: pipeline (lệnh build), assemble, gate, precision, merge, names, stats,
                        rules / role_rules / generic_repair (luật thuần), schema
-  final_project/       ứng dụng: app + static, graph_view, relation_paths, share, neo4j_sync, edge_eval
+  final_project/       ứng dụng: app + static, graph_view, relation_paths, special_relations, share,
+                       neo4j_sync, neo4j_gds, edge_eval
 tests/         unit test offline (integration test đánh dấu @pytest.mark.integration)
 exports/       vckg-graph-10k/ (nodes.csv, edges.csv, graph.graphml, metrics.json, network_stats.json)
 reports/       final/ (báo cáo nộp), campaign summaries

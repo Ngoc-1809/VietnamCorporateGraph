@@ -34,12 +34,13 @@ const requestedCommunity = Number(params.get('community_id'));
 const state = { mode: 'unified',
   view: params.get('node') ? 'neighborhood' : params.get('view') === 'community' && Number.isInteger(requestedCommunity)
     && params.has('community_id') ? 'community' : params.get('view') === 'relation' && params.get('a') && params.get('b') ? 'relation'
-      : ['overview', 'global'].includes(params.get('view')) ? params.get('view') : 'overview',
+      : ['overview', 'global', 'special'].includes(params.get('view')) ? params.get('view') : 'overview',
   focusId: params.get('node'), communityId: params.has('community_id') ? requestedCommunity : null,
   target: null, metrics: null, options: null, graphData: null, renderer: null, layout: null, request: 0,
   selectedNode: null, communityOffset: 0, communityRequest: 0,
   limits: { global: [300, 700], neighborhood: [80, 200] },
-  relation: { a: null, b: null, result: null, selected: 0, request: 0 } };
+  relation: { a: null, b: null, result: null, selected: 0, request: 0 },
+  special: { kind: 'bridge', result: null, selected: null, request: 0 } };
 
 async function api(url, options) {
   const response = await fetch(url, options);
@@ -95,6 +96,7 @@ function syncUrl() {
   if (state.view === 'relation' && state.relation.a && state.relation.b) {
     query.set('a', state.relation.a.node_id); query.set('b', state.relation.b.node_id);
   }
+  if (state.view === 'special') query.set('kind', state.special.kind);
   history.replaceState(null, '', '?' + query);
 }
 
@@ -200,6 +202,7 @@ async function loadMode() {
     $('#node-limit').max = Math.min(MAX_DRAWN_NODES, metrics.node_count);
     $('#edge-limit').max = Math.min(MAX_DRAWN_EDGES, options.eligible_edges);
     if (state.view === 'relation') await restoreRelationFromUrl();
+    else if (state.view === 'special') await restoreSpecialFromUrl();
     else renderGraph();
     if (!$('#community-browser').hidden) loadCommunities(true);
   } catch (error) { $('#summary').textContent = error.message; }
@@ -353,6 +356,11 @@ function createRenderer(graph, overview, nodeCount, edgeCount) {
 async function renderGraph() {
   if (!state.metrics) return;
   if (state.view === 'relation') { renderRelationGraph(); return; }
+  if (state.view === 'special') {
+    const item = state.special.result?.items[state.special.selected ?? 0];
+    if (item) { renderSpecialGraph(item); return; }
+    state.view = 'overview';
+  }
   $('#legend-path').hidden = true;
   const ticket = ++state.request;
   const filters = controls();
@@ -475,9 +483,9 @@ async function loadReview(nodeId, offset = 0) {
   }
 }
 
-async function showEdge(uid, fromRelation = false) {
+async function showEdge(uid, origin = '') {
   const data = state.graphData;
-  if (!fromRelation && (!data || data.view === 'overview')) return;
+  if (!origin && (!data || data.view === 'overview')) return;
   state.selectedNode = null;
   setPanelTab('profile');
   if (state.view !== 'relation') emphasize(null, uid);
@@ -493,8 +501,8 @@ async function showEdge(uid, fromRelation = false) {
       <p class="subtitle">${num(edge.article_count)} bài · ${num(result.total)} bằng chứng</p>
       ${edge.source_edge_uids && JSON.parse(edge.source_edge_uids).length > 1
         ? `<p class="help">Đã gộp ${num(JSON.parse(edge.source_edge_uids).length)} bản ghi nguồn; các câu bằng chứng vẫn được giữ.</p>` : ''}
-      ${fromRelation ? '<button id="back-to-relation" class="inline-action" type="button">← Kết quả quan hệ 2 node</button>'
-        : state.focusId ? '<button id="back-to-node" class="inline-action" type="button">← Chân dung node</button>' : ''}
+      ${origin ? `<button id="back-to-origin" class="inline-action" type="button">← ${origin === 'special'
+        ? 'Danh sách quan hệ đặc biệt' : 'Kết quả quan hệ 2 node'}</button>` : state.focusId ? '<button id="back-to-node" class="inline-action" type="button">← Chân dung node</button>' : ''}
       ${qReasons.map(reason => `<span class="tag">${esc(reason)}</span>`).join('')}
       <div id="edge-evidence">${result.evidence.map(source => `<div class="evidence">
         ${source.factual_status ? `<span class="tag">${esc(source.factual_status)}</span>` : ''}
@@ -503,8 +511,8 @@ async function showEdge(uid, fromRelation = false) {
         · ${esc(source.published_at || 'Không rõ ngày')}</small></div>`).join('')}</div>
       ${result.total > result.evidence.length ? `<button id="more-evidence" class="inline-action" type="button">Xem thêm bằng chứng</button>` : ''}`;
     $('#relation-list').innerHTML = '<p class="help">Click node để quay lại danh sách quan hệ của node đó.</p>';
-    const backRelation = $('#back-to-relation');
-    if (backRelation) backRelation.onclick = () => setPanelTab('relation');
+    const backOrigin = $('#back-to-origin');
+    if (backOrigin) backOrigin.onclick = () => setPanelTab(origin);
     const back = $('#back-to-node');
     if (back) back.onclick = () => {
       const node = state.graphData?.nodes.find(item => item.id === state.focusId);
@@ -558,11 +566,10 @@ function searchBox(input, output, onChoose) {
 
 // ------------------------------------------------------------------ relation between two nodes
 function setPanelTab(tab) {
-  const relation = tab === 'relation';
-  $('#tab-profile').setAttribute('aria-selected', String(!relation));
-  $('#tab-relation').setAttribute('aria-selected', String(relation));
-  $('#pane-profile').hidden = relation;
-  $('#pane-relation').hidden = !relation;
+  for (const name of ['profile', 'relation', 'special']) {
+    $(`#tab-${name}`).setAttribute('aria-selected', String(name === tab));
+    $(`#pane-${name}`).hidden = name !== tab;
+  }
   document.body.classList.add('inspector-open');
 }
 
@@ -682,7 +689,7 @@ function renderRelationPanel() {
     if (!event.target.closest('button')) selectPath(Number(card.dataset.index));
   }));
   $('#rel-result').querySelectorAll('[data-explain]').forEach(button => button.onclick = () => explainPath(Number(button.dataset.explain)));
-  $('#rel-result').querySelectorAll('[data-edge]').forEach(button => button.onclick = () => showEdge(button.dataset.edge, true));
+  $('#rel-result').querySelectorAll('[data-edge]').forEach(button => button.onclick = () => showEdge(button.dataset.edge, 'relation'));
   $('#rel-result').querySelectorAll('[data-node]').forEach(button => button.onclick = () => emphasize(button.dataset.node));
 }
 
@@ -746,6 +753,7 @@ function renderRelationGraph() {
     : 'Không có đường trong giới hạn đã chọn';
   $('#graph-note').textContent = 'Click một cạnh để đọc câu bằng chứng · chọn đường ở bảng bên phải để tô màu.';
   $('#legend-path').hidden = false;
+  $('#legend-path-text').textContent = 'Đường đang chọn';
   if (!result.paths.length) { graphMessage('Không có đường liên hệ trong giới hạn đã chọn. Xem gợi ý ở bảng bên phải.'); return; }
   const graph = new MultiDirectedGraph();
   const width = 100;
@@ -777,7 +785,7 @@ function renderRelationGraph() {
       predicate: edge.predicate, article_count: edge.article_count })) };
   const renderer = createRenderer(graph, false, nodes.size, edges.size);
   state.renderer = renderer;
-  renderer.on('clickEdge', ({ edge }) => showEdge(edge, true));
+  renderer.on('clickEdge', ({ edge }) => showEdge(edge, 'relation'));
   renderer.on('clickNode', ({ node }) => emphasize(node));
   renderer.on('enterNode', ({ node }) => emphasize(node));
   renderer.on('leaveNode', () => paintRelationGraph());
@@ -799,6 +807,161 @@ function paintRelationGraph() {
   graph.forEachEdge(id => renderer.setEdgeState(id, { isActive: onPath.has(id) }));
   renderer.setGraphState({ hasActiveSubgraph: false });
   renderer.refresh();
+}
+
+// ------------------------------------------------------------------ special relations found from the network structure
+const KIND_NAMES = { bridge: 'Cầu nối', interlock: 'Người kết nối', multiplex: 'Nhiều mặt', cycle: 'Sở hữu vòng' };
+const KIND_HELP = {
+  bridge: 'Cạnh nối hai cụm doanh nghiệp khác nhau mà hai đầu không có đối tác chung. Cạnh càng hiếm giữa hai cụm và bỏ đi thì hai bên càng xa nhau, điểm càng cao.',
+  interlock: 'Một người giữ ghế lãnh đạo ở những tổ chức thuộc các cụm khác nhau, vốn không liên hệ gì (hoặc rất xa) nếu không có người đó.',
+  multiplex: 'Hai tổ chức gắn với nhau theo nhiều kiểu cùng lúc: sở hữu, tín dụng, hợp tác.',
+  cycle: 'Vốn đi một vòng: A sở hữu B, B (có thể qua C, D) sở hữu lại A.' };
+const TIER_NAMES = { A_CORROBORATED: 'xác nhận chéo', B_SINGLE_EVENT: 'sự kiện có cơ quan', B_SINGLE_RULE: 'luật một câu',
+  C_SINGLE_LLM: 'chỉ LLM, một câu' };
+
+function openSpecial() {
+  setPanelTab('special');
+  if (!state.special.result) loadSpecial();
+}
+
+async function loadSpecial() {
+  const { kind } = state.special;
+  const ticket = ++state.special.request;
+  document.querySelectorAll('#special-kinds button').forEach(button =>
+    button.setAttribute('aria-pressed', String(button.dataset.kind === kind)));
+  $('#special-help').textContent = KIND_HELP[kind];
+  $('#special-result').innerHTML = '<p class="muted">Đang phân tích cấu trúc mạng…</p>';
+  try {
+    const query = new URLSearchParams({ kind, include_llm: $('#special-llm').checked, limit: 40 });
+    const result = await api('/api/special?' + query);
+    if (ticket !== state.special.request) return;
+    state.special.result = result;
+    state.special.selected = null;
+    document.querySelectorAll('#special-kinds button').forEach(button => {
+      button.querySelector('.count').textContent = num(result.counts[button.dataset.kind]);
+    });
+    renderSpecialList();
+    if (state.view === 'special' && result.items.length) selectSpecial(0);
+  } catch (error) {
+    if (ticket === state.special.request) $('#special-result').innerHTML = `<div class="empty-state">${esc(error.message)}</div>`;
+  }
+}
+
+function specialTitle(item) {
+  if (item.kind === 'interlock') {
+    return `${nodeChip(item.person, 'end')} <span class="arrow">giữ ghế ở</span> ` + item.nodes.slice(1).map(node =>
+      `<span class="org">${nodeChip(node, item.pair.includes(node.node_id) ? 'end' : '')}
+        <small class="roles">${esc(node.roles.map(role => PREDICATES[role] || role).join(', '))}</small></span>`).join('');
+  }
+  if (item.kind === 'cycle') {
+    return [...item.nodes, item.nodes[0]].map(node => nodeChip(node, 'end')).join(' <span class="arrow">→</span> ');
+  }
+  return `${nodeChip(item.nodes[0], 'end')} <span class="arrow">↔</span> ${nodeChip(item.nodes[1], 'end')}`;
+}
+
+function specialCard(item, index) {
+  const edges = item.edges.slice(0, 5).map(edge => `<div><button type="button" class="chain-edge" data-edge="${esc(edge.edge_uid)}"
+      title="Xem câu bằng chứng">${esc(edge.subject_name)} → ${esc(PREDICATES[edge.predicate] || edge.predicate)} → ${esc(edge.object_name)}</button>
+      <small>${num(edge.article_count)} bài · ${esc(TIER_NAMES[edge.support_tier] || edge.support_tier || '')}</small></div>`).join('');
+  const quoted = item.edges.find(edge => edge.evidence)?.evidence;
+  return `<article class="special-card${index === state.special.selected ? ' selected' : ''}" data-index="${index}">
+    <header><span class="rank">#${index + 1}</span><span class="tag">${esc(KIND_NAMES[item.kind])}</span>
+      <span class="score" title="Điểm xếp hạng trong cùng loại, không phải xác suất">điểm ${num(item.score, 0)}</span></header>
+    <div class="special-title">${specialTitle(item)}</div>
+    <ul class="reasons">${item.reasons.map(reason => `<li>${esc(reason)}</li>`).join('')}</ul>
+    <div class="special-edges">${edges}${item.edges.length > 5 ? `<small>… và ${num(item.edges.length - 5)} cạnh khác</small>` : ''}</div>
+    ${quoted ? `<q>${esc((quoted.evidence_text || '').slice(0, 240))}</q>
+      <a class="source-link" href="${esc(quoted.source_url || '#')}" target="_blank" rel="noopener noreferrer">${esc(quoted.publisher || 'Bài báo')}
+        · ${esc(quoted.published_at || '')}</a>` : ''}
+    <footer><button type="button" class="inline-action accent" data-draw="${index}">Vẽ trên đồ thị</button>
+      <button type="button" class="inline-action" data-route="${index}">Tìm đường giữa hai đầu</button></footer>
+  </article>`;
+}
+
+function renderSpecialList() {
+  const result = state.special.result;
+  if (!result) return;
+  const net = result.network;
+  $('#special-result').innerHTML = result.items.length
+    ? `<p class="help">${num(result.total)} kết quả · mạng doanh nghiệp ${num(net.nodes)} node, ${num(net.pairs)} cặp quan hệ,
+        ${num(net.worlds_with_8_or_more)} cụm từ 8 node trở lên (không tính cơ quan nhà nước và trái phiếu).</p>
+       <div class="special-list">${result.items.map(specialCard).join('')}</div>`
+    : `<div class="empty-state"><strong>Không có kết quả</strong><p>Thử bật "Gồm cả cạnh chỉ do LLM trích".</p></div>`;
+  const box = $('#special-result');
+  box.querySelectorAll('[data-draw]').forEach(button => button.onclick = () => selectSpecial(Number(button.dataset.draw)));
+  box.querySelectorAll('[data-route]').forEach(button => button.onclick = () => routeSpecial(Number(button.dataset.route)));
+  box.querySelectorAll('[data-edge]').forEach(button => button.onclick = () => showEdge(button.dataset.edge, 'special'));
+  box.querySelectorAll('.special-card').forEach(card => card.addEventListener('click', event => {
+    if (!event.target.closest('button, a')) selectSpecial(Number(card.dataset.index));
+  }));
+}
+
+function selectSpecial(index) {
+  state.special.selected = index;
+  $('#special-result').querySelectorAll('.special-card').forEach(card =>
+    card.classList.toggle('selected', Number(card.dataset.index) === index));
+  renderSpecialGraph(state.special.result.items[index]);
+}
+
+function routeSpecial(index) {
+  const item = state.special.result.items[index];
+  const byId = new Map(item.graph.nodes.map(node => [node.node_id, node]));
+  const [a, b] = item.pair.map(id => byId.get(id));
+  setRelationEnd('a', a);
+  setRelationEnd('b', b);
+  setPanelTab('relation');
+  findRelation();
+}
+
+function renderSpecialGraph(item) {
+  if (!item) return;
+  destroyGraph();
+  state.view = 'special';
+  setActiveView();
+  syncUrl();
+  $('#graph-eyebrow').textContent = 'QUAN HỆ ĐẶC BIỆT';
+  $('#graph-title').textContent = KIND_NAMES[item.kind] + ': ' + (item.kind === 'interlock' ? item.person.name
+    : item.nodes.map(node => node.name).join(item.kind === 'cycle' ? ' → ' : ' ↔ '));
+  $('#graph-counts').textContent = `${num(item.graph.nodes.length)} node · ${num(item.graph.edges.length)} cạnh trong khung`;
+  $('#graph-note').textContent = item.kind === 'bridge'
+    ? 'Hai bên là hàng xóm gần nhất của hai đầu cạnh; cạnh tô màu là cầu nối duy nhất giữa chúng. Click cạnh để đọc bằng chứng.'
+    : 'Cạnh tô màu là quan hệ đặc biệt; các node mờ là hàng xóm để thấy bối cảnh. Click cạnh để đọc bằng chứng.';
+  $('#legend-path').hidden = false;
+  $('#legend-path-text').textContent = 'Quan hệ đặc biệt';
+  const graph = new MultiDirectedGraph();
+  for (const node of item.graph.nodes) {
+    const shape = node.entity_type === 'PERSON' ? 'circle' : ['REGULATOR', 'GOVERNMENT_AGENCY'].includes(node.entity_type)
+      ? 'diamond' : ['BOND', 'BOND_ISSUE'].includes(node.entity_type) ? 'triangle' : 'square';
+    graph.addNode(node.node_id, { label: node.name, name: node.name, type: node.entity_type, x: node.x, y: -node.y,
+      shape, showLabel: node.focus || item.graph.nodes.length <= 14, size: node.focus ? 12 : 6,
+      color: TYPES[node.entity_type] || '#a0b4c8' });
+  }
+  const parallel = new Map();
+  for (const edge of item.graph.edges) {
+    const key = [edge.subject_id, edge.object_id].sort().join('|');
+    const index = parallel.get(key) || 0;
+    parallel.set(key, index + 1);
+    graph.addEdgeWithKey(edge.edge_uid, edge.subject_id, edge.object_id, { color: edge.focus ? PATH_COLOR : DIM_EDGE,
+      size: edge.focus ? 3.2 : 1.1, path: 'curved', curvature: 0.1 + index * 0.18,
+      head: SYMMETRIC.has(edge.predicate) ? undefined : 'arrow', predicate: edge.predicate });
+  }
+  state.graphData = { view: 'special', nodes: item.graph.nodes.map(node => ({ id: node.node_id, name: node.name,
+    type: node.entity_type, pagerank: node.pagerank })), edges: item.graph.edges.map(edge => ({ uid: edge.edge_uid,
+    source: edge.subject_id, target: edge.object_id, predicate: edge.predicate, article_count: edge.article_count })) };
+  const renderer = createRenderer(graph, false, item.graph.nodes.length, item.graph.edges.length);
+  state.renderer = renderer;
+  renderer.on('clickEdge', ({ edge }) => showEdge(edge, 'special'));
+  renderer.on('enterNode', ({ node }) => emphasize(node));
+  renderer.on('leaveNode', () => emphasize(null));
+  renderer.on('clickNode', ({ node }) => { const found = state.graphData.nodes.find(n => n.id === node); if (found) focusNode(found.id); });
+}
+
+async function restoreSpecialFromUrl() {
+  const kind = params.get('kind');
+  if (KIND_NAMES[kind]) state.special.kind = kind;
+  setPanelTab('special');
+  await loadSpecial();
+  if (!state.special.result?.items.length) { state.view = 'overview'; setActiveView(); renderGraph(); }
 }
 
 async function restoreRelationFromUrl() {
@@ -857,6 +1020,13 @@ document.querySelectorAll('#rel-groups button').forEach(button => button.onclick
   button.setAttribute('aria-pressed', String(button.getAttribute('aria-pressed') !== 'true')));
 $('#tab-profile').onclick = () => setPanelTab('profile');
 $('#tab-relation').onclick = () => openRelation();
+$('#tab-special').onclick = () => openSpecial();
+document.querySelectorAll('#special-kinds button').forEach(button => button.onclick = () => {
+  state.special.kind = button.dataset.kind;
+  if (state.view === 'special') syncUrl();
+  loadSpecial();
+});
+$('#special-llm').onchange = () => loadSpecial();
 $('#open-relation').onclick = () => openRelation(state.focusId && state.graphData?.nodes.find(n => n.id === state.focusId)
   ? (n => ({ node_id: n.id, name: n.name, entity_type: n.type }))(state.graphData.nodes.find(n => n.id === state.focusId)) : null);
 setActiveView();

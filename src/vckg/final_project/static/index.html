@@ -72,7 +72,7 @@
         <div class="stage-footer"><span id="graph-note">Kéo để di chuyển · cuộn để phóng to · chọn node để xem chi tiết.</span>
           <div id="graph-legend" class="legend" aria-label="Chú giải đồ thị">
             <span><i class="legend-dot person"></i> Người</span><span><i class="legend-dot organization"></i> Tổ chức</span>
-            <span><i class="legend-dot authority"></i> Cơ quan</span><span><i class="legend-line"></i> <span id="legend-relation">Quan hệ</span></span><span id="legend-path" hidden><i class="legend-line path"></i> Đường đang chọn</span>
+            <span><i class="legend-dot authority"></i> Cơ quan</span><span><i class="legend-line"></i> <span id="legend-relation">Quan hệ</span></span><span id="legend-path" hidden><i class="legend-line path"></i> <span id="legend-path-text">Đường đang chọn</span></span>
           </div></div>
       </section>
       <aside id="inspector-panel" class="inspector panel" aria-label="Chân dung và bằng chứng">
@@ -80,6 +80,7 @@
           <div class="panel-tabs" role="tablist" aria-label="Nội dung bảng chi tiết">
             <button type="button" role="tab" id="tab-profile" aria-controls="pane-profile" aria-selected="true">Chân dung</button>
             <button type="button" role="tab" id="tab-relation" aria-controls="pane-relation" aria-selected="false">Quan hệ 2 node</button>
+            <button type="button" role="tab" id="tab-special" aria-controls="pane-special" aria-selected="false">Đặc biệt</button>
           </div>
           <button id="close-inspector" class="icon-button close-button" type="button" aria-label="Đóng chi tiết">×</button></div>
         <section id="pane-profile" role="tabpanel" aria-labelledby="tab-profile">
@@ -118,6 +119,19 @@
           </details>
           <button id="rel-find" type="button" class="primary wide" disabled>Tìm đường liên hệ</button>
           <div id="rel-result" class="rel-result" aria-live="polite"></div>
+        </section>
+        <section id="pane-special" role="tabpanel" aria-labelledby="tab-special" hidden>
+          <p class="pane-intro">Những quan hệ khác thường mà cấu trúc mạng làm lộ ra: nằm ngoài một nhóm doanh nghiệp quen thuộc,
+            hiếm, hoặc gắn hai bên theo nhiều cách. Quan hệ trong cùng tập đoàn, cùng thương hiệu không được tính.</p>
+          <div id="special-kinds" class="chips kind-chips" role="group" aria-label="Loại quan hệ đặc biệt">
+            <button type="button" data-kind="bridge" aria-pressed="true">Cầu nối <span class="count"></span></button>
+            <button type="button" data-kind="interlock" aria-pressed="false">Người kết nối <span class="count"></span></button>
+            <button type="button" data-kind="multiplex" aria-pressed="false">Nhiều mặt <span class="count"></span></button>
+            <button type="button" data-kind="cycle" aria-pressed="false">Sở hữu vòng <span class="count"></span></button>
+          </div>
+          <p id="special-help" class="help"></p>
+          <label class="toggle"><input id="special-llm" type="checkbox"> Gồm cả cạnh chỉ do LLM trích từ một câu (kém chắc hơn)</label>
+          <div id="special-result" class="rel-result" aria-live="polite"></div>
         </section>
       </aside>
     </div>

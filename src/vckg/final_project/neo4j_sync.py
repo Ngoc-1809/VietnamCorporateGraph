@@ -33,7 +33,8 @@ def sync_unified(snapshot_dir: Path, *, dry_run: bool = False) -> dict:
 
     Each relationship keeps status, support tier, evidence/article counts and source URLs; node analytics
     (PageRank, Louvain community, k-core, component) come from the snapshot so Cypher queries can use them.
-    Earlier KG* data of other snapshots is left untouched; every write is scoped by snapshot_id."""
+    KG* data of other snapshots is left untouched; every write is scoped by snapshot_id, and importing the same
+    snapshot again first removes what an earlier import of it left."""
     path = snapshot_dir / "derived" / "unified.sqlite"
     metrics = json.loads((snapshot_dir / "derived" / "unified_metrics.json").read_text(encoding="utf-8"))
     snapshot_id = metrics.get("snapshot_id") or snapshot_dir.name
@@ -57,6 +58,14 @@ def sync_unified(snapshot_dir: Path, *, dry_run: bool = False) -> dict:
             return counts
 
         before = layer_counts()
+        replaced = 0
+        while True:  # importing a snapshot again replaces it, so rebuilt snapshots never keep stale nodes or edges
+            deleted = session.run("MATCH (n:KGEntity {snapshot_id:$s}) WITH n LIMIT 2000 DETACH DELETE n RETURN count(*) AS n",
+                                  s=snapshot_id).single()["n"]
+            replaced += deleted
+            if not deleted:
+                break
+        result["replaced_nodes"] = replaced
         session.run("CREATE CONSTRAINT kg_entity_uid IF NOT EXISTS FOR (n:KGEntity) REQUIRE n.uid IS UNIQUE").consume()
         session.run("CREATE INDEX kg_entity_name IF NOT EXISTS FOR (n:KGEntity) ON (n.name)").consume()
         for start in range(0, len(nodes), 500):

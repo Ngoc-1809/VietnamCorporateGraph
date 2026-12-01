@@ -23,6 +23,8 @@ from vckg.final_project.graph_view import options as graph_options
 from vckg.final_project.graph_view import overview as graph_overview
 from vckg.final_project.graph_view import subgraph as graph_subgraph
 from vckg.final_project.relation_paths import find_relation, neo4j_check, snapshot_graph
+from vckg.final_project.special_relations import KINDS as SPECIAL_KINDS
+from vckg.final_project.special_relations import special_relations
 from vckg.kg.schema import OUT, derived_dir
 
 STATIC = Path(__file__).parent / "static"
@@ -198,6 +200,24 @@ def relation(start_id: str, target_id: str, k: int = Query(5, ge=1, le=10), max_
         if check:
             result["neo4j"] = {**check, "agrees": check["hops"] == result["shortest_hops"]}
             result["backend"] += " · đối chiếu Neo4j"
+    return result
+
+
+@app.get("/api/special")
+def special(kind: str = "bridge", include_llm: bool = False, limit: int = Query(30, ge=1, le=100),
+            offset: int = Query(0, ge=0)):
+    """Unusual relations found from the network structure (bridges, interlocks, multiplex ties, ownership cycles)."""
+    if kind not in SPECIAL_KINDS:
+        raise HTTPException(422, f"kind phải là một trong {', '.join(SPECIAL_KINDS)}")
+    path = derived_dir(snapshot_dir()) / "unified.sqlite"
+    if not path.exists():
+        raise HTTPException(503, "Chưa có đồ thị.")
+    result = special_relations(path, kind, include_llm=include_llm, limit=limit, offset=offset)
+    with db("unified") as connection:
+        for item in result["items"]:
+            for edge in item["edges"]:
+                evidence = _evidence(connection, edge["edge_uid"], limit=1, path_only=True)
+                edge["evidence"] = evidence[0] if evidence else None
     return result
 
 
