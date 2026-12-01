@@ -37,13 +37,13 @@ def test_generic_rule_applies_to_every_tier():
 
 def test_verified_generic_name_kept():
     edge = {"support_tier": "A_CORROBORATED"}
-    assert edge_reason(edge, _node("Ông A", "PERSON"), _node("Công ty quản lý", identity="VERIFIED"), ["x"], _surf) == ""
+    assert edge_reason(edge, _node("Ông Trần Văn An", "PERSON"), _node("Công ty quản lý", identity="VERIFIED"), ["x"], _surf) == ""
 
 
 def test_c_tier_subject_provisional():
     edge = {"support_tier": "C_SINGLE_LLM"}
-    text = ["Nguyễn Thị nắm giữ cổ phần Sovico"]
-    reason = edge_reason(edge, _node("Nguyễn Thị", identity="PROVISIONAL"), _node("Sovico"), text, _surf)
+    text = ["Hoàng Long nắm giữ cổ phần Sovico"]
+    reason = edge_reason(edge, _node("Hoàng Long", identity="PROVISIONAL"), _node("Sovico"), text, _surf)
     assert reason == "PF_C_SUBJECT_PROVISIONAL"
 
 

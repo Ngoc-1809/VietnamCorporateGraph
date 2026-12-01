@@ -9,6 +9,10 @@ fresh sample afterwards:
 * ``PF_C_ENDPOINT_NOT_IN_EVIDENCE`` (tier C only): no kept evidence sentence mentions both endpoints (name, alias,
   pre-repair name or merged name, accent-insensitive) — the LLM took an endpoint from the surrounding context.
 
+``precision-filter-v2`` adds the endpoint-name rules of ``vckg.kg.name_rules`` (local agencies without a place, generic
+organisation names, bond lots that are one bond's face value, abbreviated or cut person names, "Chính phủ"/decrees as
+the sanctioning side) and drops LLM-only acquisitions; they were written from the test3-test6 labels.
+
 Edges are only removed, never changed; nodes left without edges are dropped. Every decision is logged in
 ``precision_filter_log``.
 """
@@ -27,7 +31,7 @@ from pathlib import Path
 from vckg.kg.schema import copy_snapshot
 from vckg.kg.schema import network_metrics as _network_metrics
 
-VERSION = "precision-filter-v1"
+VERSION = "precision-filter-v2"
 C_TIER = "C_SINGLE_LLM"
 ORG_TYPES = {"ORGANIZATION", "BANK", "GOVERNMENT_AGENCY", "REGULATOR"}
 _LEGAL = re.compile(r"^(công ty cổ phần|công ty tnhh mtv|công ty tnhh|công ty cp|công ty|ctcp|tập đoàn|tổng công ty|"
@@ -87,6 +91,11 @@ def _names(db: sqlite3.Connection, node: dict) -> set[str]:
 
 
 def edge_reason(edge: dict, subject: dict, object_: dict, texts: list[str], surfaces) -> str:
+    from vckg.kg.name_rules import name_reason  # name_rules imports fold from this module
+
+    reason = name_reason(edge.get("predicate") or "", edge.get("support_tier") or "", subject, object_)
+    if reason:
+        return reason
     for node in (subject, object_):
         if node["entity_type"] in ORG_TYPES and node["identity_status"] != "VERIFIED" and generic_org_name(node["name"]):
             return "PF_GENERIC_ORG_NAME"
@@ -144,7 +153,7 @@ def apply(snapshot: Path) -> dict:
         db.commit()
     summary = {"version": VERSION, "built_at": stamp, "before": before, "after": after, "reasons": dict(stats.most_common()),
                "removed_by_tier": dict(by_tier), "analysis": analysis,
-               "quality_note": "Rules designed on test3/test3c DEV labels; precision must be measured on a fresh sample."}
+               "quality_note": "Rules designed on the test3-test6 DEV labels; precision must be measured on a fresh sample."}
     folder = snapshot / "derived"
     metrics_path = folder / "unified_metrics.json"
     metrics = json.loads(metrics_path.read_text(encoding="utf-8")) if metrics_path.exists() else {}
