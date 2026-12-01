@@ -70,6 +70,3 @@ AGENTS.md
 # Evaluation outputs stay local
 reports/evaluation/
 reports/evaluation_report.md
-
-# Local editor/assistant tooling
-.claude/

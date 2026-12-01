@@ -13,8 +13,8 @@ fresh sample. Each rule returns a reason code, or '' when the edge passes:
 * ``PF_PERSON_NAME_ABBREVIATED`` a person written with an initial ("Nguyễn Đình H", "Christopher E").
 * ``PF_PERSON_AS_ORG``          an organisation node that is a cut person name ("Nguyễn Thị").
 * ``PF_AUTHORITY_IS_GOVERNMENT_OR_DECREE`` the sanctioning side is "Chính phủ" or a legal document, not the agency.
-* ``PF_C_ACQUIRED``             an acquisition stated only by the LLM in one sentence (DEV precision 40%: share
-  purchases of a project, a product or by the seller were read as acquisitions).
+* ``PF_C_ACQUIRED``             an acquisition stated only by the LLM in one sentence (in the labelled samples most
+  of them were share purchases of a project or a product, or the seller read as the buyer).
 """
 from __future__ import annotations
 
