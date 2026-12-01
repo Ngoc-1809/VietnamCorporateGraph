@@ -7,11 +7,17 @@ Organisations (union-find, every merge logged with its rule):
 * ``ORG_REGISTRY_ALIAS``: the whole name of a non-VERIFIED node equals the registry canonical name of a VERIFIED node
   (identity-provider names only; a bare ticker-shaped name is NOT enough: "VFS", "Sea", "EVe" were wrong in the audit).
 * ``ORG_NODE_ALIAS``: an alias already attached to a node equals the whole name of exactly one other node.
-* ``ORG_CURATED``: the whole name equals an alias of one group in ``config/identity_aliases.yaml``.
+* ``ORG_CURATED``: the whole name equals an alias of one group in ``config/identity_aliases.yaml`` (ticker, brand and
+  legal name of the same company). A curated identity outranks a single extracted edge between two of its names, so
+  these merges are allowed even when the two nodes are linked; the edge becomes a self-loop and is dropped (logged).
 * ``AGENCY_ACRONYM``: an agency name equals the initials of another agency name (UBCKNN = Ủy ban Chứng khoán Nhà nước).
+* ``AGENCY_CITY_FORM``: agency names that differ only in how the city is written ("Công an TP.HCM" = "Công an Thành
+  phố Hồ Chí Minh", "Cục thuế TPHCM" = "Cục Thuế TP. Hồ Chí Minh").
+* ``PERSON_TITLE_AS_ORG``: an organisation node that is really a person written with a title ("tỷ phú Phạm Nhật Vượng")
+  or listed under ``persons`` in the curated file is merged into the only person node with that full name.
 
-Guards: never merge a person with an organisation, agencies with companies (except curated groups), two nodes with
-different tickers, or two nodes already linked by an edge (parent/child, owner, partner ...).
+Guards: never merge a person with an organisation (except the rule above), agencies with companies (except curated
+groups), two nodes with different tickers, or two nodes already linked by an edge (except curated groups).
 
 Persons (``PERSON_SAME_NAME_NEAR_ORG``): the same full name (>= 3 syllables) and organisations that are the same, or
 directly linked as parent/subsidiary/owner (no agency, no hub above ``HUB_LIMIT``). merge-v2.1 tightened these rules
@@ -24,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sqlite3
 from collections import Counter, defaultdict
 from contextlib import closing
@@ -37,7 +44,7 @@ from vckg.kg.precision import fold
 from vckg.kg.schema import copy_snapshot
 from vckg.kg.schema import network_metrics as _network_metrics
 
-VERSION = "merge-v2.1"
+VERSION = "merge-v2.2"
 ROOT = Path(__file__).resolve().parents[3]
 CURATED = ROOT / "config" / "identity_aliases.yaml"
 REGISTRY = ROOT / "data" / "campaign" / "mass" / "registry_cumulative.sqlite"
@@ -50,6 +57,15 @@ PERSON_LINKS = {"CHAIR_OF", "CEO_OF", "BOARD_MEMBER_OF", "FOUNDED", "OWNS_SHARES
 TIER_ORDER = ("A_CORROBORATED", "B_SINGLE_EVENT", "B_SINGLE_RULE", "C_SINGLE_LLM", "DERIVED")
 HUB_LIMIT = 30
 _STOP_KEYS = {"ngan hang", "cong ty", "tap doan", "tong cong ty", "ctcp", "quy", "bo", "so"}
+PERSON_TITLES = ("ty phu ", "doanh nhan ", "dai gia ", "ong ", "ba ")
+_CITY_FORMS = ((r"\b(?:tp ?hcm|tp ho chi minh|thanh pho hcm)\b", "thanh pho ho chi minh"), (r"\btp\b", "thanh pho"))
+
+
+def city_key(key: str) -> str:
+    """Folded agency name with the city written one way ("cong an tp hcm" -> "cong an thanh pho ho chi minh")."""
+    for pattern, repl in _CITY_FORMS:
+        key = re.sub(pattern, repl, key)
+    return key
 
 
 def compact(key: str) -> str:
@@ -103,11 +119,11 @@ class Clusters:
             n = self.parent[n]
         return n
 
-    def _conflict(self, a: str, b: str, allow_kinds: bool) -> str:
+    def _conflict(self, a: str, b: str, allow_kinds: bool, allow_linked: bool = False, allow_person: bool = False) -> str:
         ma, mb = self.members[a], self.members[b]
         kinds_a = {self.nodes[n]["entity_type"] for n in ma}
         kinds_b = {self.nodes[n]["entity_type"] for n in mb}
-        if ("PERSON" in kinds_a) != ("PERSON" in kinds_b):
+        if ("PERSON" in kinds_a) != ("PERSON" in kinds_b) and not allow_person:
             return "PERSON_VS_ORG"
         if not allow_kinds and ((kinds_a & AGENCY and kinds_b & COMPANY) or (kinds_a & COMPANY and kinds_b & AGENCY)):
             return "AGENCY_VS_COMPANY"
@@ -115,15 +131,16 @@ class Clusters:
         tb = {self.tickers[n] for n in mb if n in self.tickers}
         if ta and tb and not ta & tb:
             return "DIFFERENT_TICKERS"
-        if any(frozenset((x, y)) in self.linked for x in ma for y in mb):
+        if not allow_linked and any(frozenset((x, y)) in self.linked for x in ma for y in mb):
             return "ALREADY_LINKED"
         return ""
 
-    def union(self, a: str, b: str, rule: str, detail: str, allow_kinds: bool = False) -> bool:
+    def union(self, a: str, b: str, rule: str, detail: str, allow_kinds: bool = False, allow_linked: bool = False,
+              allow_person: bool = False) -> bool:
         ra, rb = self.find(a), self.find(b)
         if ra == rb:
             return False
-        problem = self._conflict(ra, rb, allow_kinds)
+        problem = self._conflict(ra, rb, allow_kinds, allow_linked, allow_person)
         if problem:
             self.refused[f"{rule}:{problem}"] += 1
             return False
@@ -138,6 +155,12 @@ class Clusters:
 def load_curated(path: Path = CURATED) -> list[set[str]]:
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
     return [{fold(a) for a in group} for group in data["groups"]]
+
+
+def load_curated_persons(path: Path = CURATED) -> dict[str, str]:
+    """Organisation-node name -> person full name (both folded), from the ``persons`` section."""
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    return {fold(alias): fold(person) for person, aliases in (data.get("persons") or {}).items() for alias in aliases}
 
 
 def registry_index(path: Path = REGISTRY) -> tuple[dict[str, str], dict[str, set[str]]]:
@@ -184,7 +207,7 @@ def org_merges(c: Clusters, nodes: dict[str, dict], registry_names: dict[str, se
     for group in curated:
         hits = [n for alias in group for n in by_key.get(alias, ())]
         for other in hits[1:]:
-            c.union(hits[0], other, "ORG_CURATED", min(group), allow_kinds=True)
+            c.union(hits[0], other, "ORG_CURATED", min(group), allow_kinds=True, allow_linked=True)
     agencies = [n for n in orgs if nodes[n]["entity_type"] in AGENCY]
     by_initials = defaultdict(list)
     for n in agencies:
@@ -197,6 +220,28 @@ def org_merges(c: Clusters, nodes: dict[str, dict], registry_names: dict[str, se
             targets = by_initials.get(key, [])
             if len({c.find(t) for t in targets}) == 1:
                 c.union(targets[0], n, "AGENCY_ACRONYM", key)
+    by_city = defaultdict(list)
+    for n in agencies:
+        by_city[city_key(fold(nodes[n]["name"]))].append(n)
+    for key, group in by_city.items():
+        for other in group[1:]:
+            c.union(group[0], other, "AGENCY_CITY_FORM", key)
+
+
+def person_title_merges(c: Clusters, nodes: dict[str, dict], curated_persons: dict[str, str]) -> None:
+    """Organisation nodes that are a titled person name (or curated as one) join the single person node of that name."""
+    persons = defaultdict(list)
+    for n, v in nodes.items():
+        key = fold(v["name"])
+        if v["entity_type"] == "PERSON" and len(key.split()) >= 3:
+            persons[key].append(n)
+    for n, v in nodes.items():
+        if v["entity_type"] == "PERSON":
+            continue
+        key = fold(v["name"])
+        name = curated_persons.get(key) or next((key[len(t):] for t in PERSON_TITLES if key.startswith(t)), "")
+        if len({c.find(p) for p in persons.get(name, ())}) == 1:
+            c.union(persons[name][0], n, "PERSON_TITLE_AS_ORG", name, allow_kinds=True, allow_linked=True, allow_person=True)
 
 
 def person_merges(c: Clusters, nodes: dict[str, dict], edges: list[dict]) -> None:
@@ -232,7 +277,8 @@ def person_merges(c: Clusters, nodes: dict[str, dict], edges: list[dict]) -> Non
 
 def _canonical(members: set[str], nodes: dict[str, dict], tickers: dict[str, str], degree: Counter) -> str:
     rank = {"VERIFIED": 3, "ARTICLE_GROUNDED": 2, "PROVISIONAL": 1}
-    return max(members, key=lambda n: (n in tickers, rank.get(nodes[n]["identity_status"], 0), degree[n], n))
+    return max(members, key=lambda n: (nodes[n]["entity_type"] == "PERSON", n in tickers,
+                                       rank.get(nodes[n]["identity_status"], 0), degree[n], n))
 
 
 def _date(value: str) -> str:
@@ -244,6 +290,7 @@ def apply(snapshot: Path, registry: Path = REGISTRY, curated_path: Path = CURATE
     target = snapshot / "derived" / "unified.sqlite"
     tickers_by_entity, registry_names = registry_index(registry)
     curated = load_curated(curated_path)
+    curated_persons = load_curated_persons(curated_path)
     with closing(sqlite3.connect(target)) as db:
         db.row_factory = sqlite3.Row
         if db.execute("SELECT 1 FROM sqlite_master WHERE name='merge_v2_log'").fetchone():
@@ -260,6 +307,7 @@ def apply(snapshot: Path, registry: Path = REGISTRY, curated_path: Path = CURATE
         c = Clusters(nodes, tickers, linked)
         org_merges(c, nodes, registry_names, curated)
         person_merges(c, nodes, edges)
+        person_title_merges(c, nodes, curated_persons)
 
         canon = {}
         for members in c.members.values():

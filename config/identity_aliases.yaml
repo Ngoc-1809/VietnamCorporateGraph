@@ -1,6 +1,6 @@
 # Handwritten identity aliases (identity only, never a source of edges).
 # provider: handwritten_alias_table, written 2026-11-28 from common public names of national banks, agencies and
-# state groups. Used only by final_project/merge_v2.py to merge display nodes whose WHOLE name equals one alias of
+# state groups. Used only by kg/merge.py to merge display nodes whose WHOLE name equals one alias of
 # the same group. Never merge a group with another group; sub-units (e.g. "Thanh tra Chứng khoán Nhà nước",
 # provincial police, bank subsidiaries) are deliberately NOT listed.
 provider: handwritten_alias_table
@@ -8,7 +8,7 @@ groups:
   - [Ngân hàng Nhà nước Việt Nam, Ngân hàng Nhà nước, NHNN, Ngân hàng Trung ương]
   - [Ngân hàng TMCP Ngoại thương Việt Nam, Vietcombank, VCB]
   - [Ngân hàng TMCP Công Thương Việt Nam, VietinBank, CTG]
-  - [Ngân hàng TMCP Đầu tư và Phát triển Việt Nam, BIDV]
+  - [Ngân hàng TMCP Đầu tư và Phát triển Việt Nam, Ngân hàng BIDV, BIDV]
   - [Ngân hàng Nông nghiệp và Phát triển Nông thôn Việt Nam, Agribank]
   - [Ngân hàng TMCP Kỹ Thương Việt Nam, Techcombank, TCB]
   - [Ngân hàng TMCP Việt Nam Thịnh Vượng, VPBank, VPB]
@@ -44,7 +44,7 @@ groups:
   - [Tổng cục Thuế]
   - [Kiểm toán Nhà nước, KTNN]
   - [Thanh tra Chính phủ, TTCP]
-  - [Viện Kiểm sát nhân dân tối cao, VKSND Tối cao, VKSNDTC]
+  - [Viện Kiểm sát nhân dân tối cao, Viện KSND Tối cao, VKSND Tối cao, VKSNDTC]
   - [Tòa án nhân dân tối cao, TAND Tối cao, TANDTC]
   - [Sở Giao dịch Chứng khoán TP.HCM, Sở Giao dịch Chứng khoán Thành phố Hồ Chí Minh, HoSE, HOSE]
   - [Sở Giao dịch Chứng khoán Hà Nội, HNX]
@@ -56,3 +56,57 @@ groups:
   - [Tập đoàn Bưu chính Viễn thông Việt Nam, VNPT]
   - [Tập đoàn Xăng dầu Việt Nam, Petrolimex]
   - [Tập đoàn Công nghiệp Than - Khoáng sản Việt Nam, Vinacomin, TKV]
+  # 2026-12-01: ticker, brand and legal name of the same listed company or group, written from the companies'
+  # own public names. Subsidiaries and foreign/local units (Masan Consumer, VinFast Auto Ltd, Google Việt Nam,
+  # Keppel Land ...) are deliberately NOT listed: they are separate legal entities.
+  - [CTCP Tập đoàn Masan, Tập đoàn Masan, Masan Group, MSN]
+  - [CTCP Tập đoàn Đầu tư Địa ốc No Va, Tập đoàn Novaland, Novaland, NVL]
+  - [CTCP Đầu tư Thế Giới Di Động, Thế Giới Di Động, MWG]
+  - [CTCP Sữa Việt Nam, Vinamilk, VNM]
+  - [Tổng Công ty Cổ phần Bia - Rượu - Nước giải khát Sài Gòn, Sabeco, SAB]
+  - [CTCP Xây dựng Coteccons, Coteccons, CTD]
+  - [CTCP Đầu tư Nam Long, Nam Long, Nam Long Group, NLG]
+  - [CTCP Tập đoàn Đất Xanh, Tập đoàn Đất Xanh, Đất Xanh Group, DXG]
+  - [CTCP Tập đoàn Kido, Tập đoàn Kido, Kido Group, Kido, KDC]
+  - [Tổng Công ty Cổ phần Đầu tư Phát triển Xây dựng, DIC Corp, Tập đoàn DIC, DIG]
+  - [CTCP Tập đoàn Gelex, Tập đoàn Gelex, Gelex, GEX]
+  - [CTCP Tập đoàn Hoa Sen, Tập đoàn Hoa Sen, Hoa Sen Group, HSG]
+  - [Tổng Công ty Đầu tư và Phát triển Công nghiệp - CTCP, Becamex IDC, Becamex Group, Becamex, BCM]
+  - [Tổng Công ty Phát triển Đô thị Kinh Bắc - CTCP, Đô thị Kinh Bắc, Kinh Bắc City, Kinh Bắc, KBC]
+  - [CTCP Đầu tư và Công nghiệp Tân Tạo, Tân Tạo, ITA]
+  - [CTCP Tập đoàn T&T, Tập đoàn T&T Group, T&T Group]
+  - [CTCP Tập đoàn Thành Thành Công, Tập đoàn TTC, TTC Group, Thành Thành Công]
+  - [CTCP Tập đoàn Thành Công, Tập đoàn Thành Công, Thành Công Group, TC Group]
+  - [CTCP Tập đoàn Bamboo Capital, CTCP Bamboo Capital, Bamboo Capital Group, Bamboo Capital, BCG]
+  - [CTCP Tập đoàn PAN, PAN Group, PAN]
+  - [CTCP Đầu tư và Phát triển Bất động sản An Gia, An Gia, AGG]
+  - [CTCP Đầu tư Hải Phát, Hải Phát Invest, Hải Phát, HPX]
+  - [CTCP Tập đoàn Everland, Everland, EVG]
+  - [CTCP FECON, FECON, FCN]
+  - [CTCP Đầu tư LDG, LDG Group, LDG]
+  - [CTCP Chương Dương, Chương Dương Corp, CDC]
+  - [CTCP Tập đoàn Công nghệ CMC, Tập đoàn CMC, CMC Corp, CMC]
+  - [Tổng Công ty IDICO - CTCP, IDICO, IDC]
+  - [CTCP Thép Pomina, Pomina, POM]
+  - [CTCP Dược phẩm Imexpharm, Imexpharm, IMP]
+  - [CTCP Hàng không Vietjet, Vietjet Air, Vietjet, VJC]
+  - [Tổng Công ty Hàng không Việt Nam, Vietnam Airlines, HVN]
+  - [Công ty CP Hàng không Tre Việt, CTCP Hàng không Tre Việt, Bamboo Airways]
+  - [Tổng công ty Viễn thông Mobifone, Mobifone]
+  - [Tổng Công ty Lương thực Miền Nam, Vinafood 2, Vinafood II]
+  - [CTCP Nông nghiệp BAF Việt Nam, CTCP BAF Việt Nam, BAF]
+  - [CTCP Chứng khoán SSI, Công ty Chứng khoán SSI, SSI]
+  - [CTCP Chứng khoán VNDIRECT, VNDIRECT, VND]
+  - [CTCP Chứng khoán APG, Chứng khoán APG, APG]
+  - [CTCP Chứng khoán DSC, Chứng khoán DSC, DSC]
+  - [CTCP Chứng khoán VIX, Chứng khoán VIX, VIX]
+  - [CTCP Chứng khoán Everest, CTCP Chứng khoán EVS, EVS]
+  - [PYN Elite Fund, PYN Elite]
+  - [Tập đoàn Berkshire Hathaway, Berkshire Hathaway, Berkshire]
+  - [Mitsubishi Corporation, Mitsubishi]
+  - [Mizuho Bank, Mizuho]
+  - [Keppel Ltd, Keppel Corp, Keppel]
+
+# Organisation nodes that are really one well-known person (extraction typed the person as an organisation).
+persons:
+  Phạm Nhật Vượng: [Tập đoàn Phạm Nhật Vượng]

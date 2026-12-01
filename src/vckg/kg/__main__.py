@@ -16,14 +16,16 @@ def main() -> None:
     run.add_argument("--profile", choices=sorted(PROFILES), default="full")
     run.add_argument("--name", help="snapshot folder name under data/final_project")
     run.add_argument("--activate", action="store_true", help="point data/final_project/ACTIVE.txt at the result")
-    run.add_argument("--neo4j", action="store_true", help="import the result into the local Neo4j (KGEntity)")
+    run.add_argument("--neo4j", action="store_true", help="import the result into the local Neo4j (KGEntity) and run the GDS algorithms there")
     args = parser.parse_args()
     result = build(args.er, args.profile, args.name)
     snapshot = Path(result["snapshot"])
     if args.neo4j:
+        from vckg.final_project.neo4j_gds import run_and_compare
         from vckg.final_project.neo4j_sync import sync_unified
 
         result["neo4j"] = sync_unified(snapshot)
+        result["neo4j_gds"] = run_and_compare(snapshot)
     if args.activate:
         (OUT / "ACTIVE.txt").write_text(str(snapshot.resolve()), encoding="ascii")
         result["active"] = str(snapshot.resolve())

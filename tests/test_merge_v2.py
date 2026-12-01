@@ -1,4 +1,15 @@
-from vckg.kg.merge import Clusters, initials, node_aliases, person_merges, same_compact
+from collections import Counter
+
+from vckg.kg.merge import (
+    Clusters,
+    _canonical,
+    city_key,
+    initials,
+    node_aliases,
+    person_merges,
+    person_title_merges,
+    same_compact,
+)
 from vckg.kg.precision import fold
 
 
@@ -42,3 +53,35 @@ def test_person_merge_needs_nearby_organisations():
     person_merges(c, nodes, edges)
     assert c.find("p1") == c.find("p2")
     assert c.find("p3") != c.find("p1")
+
+
+def test_curated_group_merges_even_when_linked_by_an_edge():
+    nodes = _nodes(a=("MSN", "ORGANIZATION"), b=("Masan Group", "ORGANIZATION"))
+    c = Clusters(nodes, {}, {frozenset(("a", "b"))})
+    assert not c.union("a", "b", "ORG_SAME_NAME", "")
+    assert c.union("a", "b", "ORG_CURATED", "masan", allow_kinds=True, allow_linked=True)
+
+
+def test_city_forms_of_agency_names():
+    keys = {city_key(fold(n)) for n in ("Công an TP.HCM", "Công an Thành phố Hồ Chí Minh", "công an TPHCM")}
+    assert keys == {"cong an thanh pho ho chi minh"}
+    assert city_key(fold("Công an TP. Hà Nội")) == city_key(fold("Công an thành phố Hà Nội"))
+    assert city_key(fold("Công an tỉnh Hà Nam")) != city_key(fold("Công an thành phố Hà Nội"))
+
+
+def test_titled_person_typed_as_organisation_joins_the_person():
+    nodes = _nodes(p=("Phạm Nhật Vượng", "PERSON"), t=("tỷ phú Phạm Nhật Vượng", "ORGANIZATION"),
+                   g=("Tập đoàn Phạm Nhật Vượng", "ORGANIZATION"), h=("Tập đoàn Nguyễn Hoàng", "ORGANIZATION"),
+                   q=("Nguyễn Hoàng", "PERSON"))
+    c = Clusters(nodes, {}, set())
+    person_title_merges(c, nodes, {"tap doan pham nhat vuong": "pham nhat vuong"})
+    assert c.find("t") == c.find("p") == c.find("g")
+    assert c.find("h") != c.find("q")  # a company named after a person is not curated, so it stays a company
+    assert _canonical(c.members[c.find("p")], nodes, {}, Counter({"g": 18, "t": 9, "p": 6})) == "p"
+
+
+def test_titled_name_with_two_different_people_is_not_merged():
+    nodes = _nodes(p1=("Nguyễn Văn Bình", "PERSON"), p2=("Nguyễn Văn Bình", "PERSON"), t=("ông Nguyễn Văn Bình", "ORGANIZATION"))
+    c = Clusters(nodes, {}, set())
+    person_title_merges(c, nodes, {})
+    assert c.find("t") == "t"
