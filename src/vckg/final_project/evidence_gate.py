@@ -51,7 +51,7 @@ POLICIES = {
     "clean": frozenset(),
     "clean_id": frozenset(ID_ONLY),
 }
-LEGACY_TIERS = ("passed:LEGACY_OFFICIAL",)
+LEGACY_TIERS = ("LEGACY_OFFICIAL",)  # matches "passed:LEGACY_OFFICIAL:<id>" (old snapshots) and "LEGACY_OFFICIAL:<id>"
 
 
 def _ro(path: Path) -> sqlite3.Connection:
@@ -68,7 +68,7 @@ def load_qa_index(pipeline: Path = PIPELINE) -> dict[tuple[str, int, int], list[
             for line in stream:
                 row = json.loads(line)
                 verdict = row["hybrid"]
-                slim = {"predicate": row["predicate"], "subject": row["subject"], "object": row["object"],
+                slim = {"key": row.get("key") or [], "predicate": row["predicate"], "subject": row["subject"], "object": row["object"],
                         "subject_id": row["subject_id"], "object_id": row["object_id"],
                         "label": row["label_status"], "methods": row.get("methods") or [],
                         "decision": verdict["decision"], "qclass": verdict.get("quarantine_class") or "",
@@ -535,11 +535,16 @@ def gate(snapshot: Path, policy: str = "clean", pipeline: Path = PIPELINE, er_db
     if not target.exists():
         raise FileNotFoundError(target)
     tolerated = POLICIES[policy]
-    index = load_qa_index(pipeline)
     with closing(_ro(target)) as db:
         db.row_factory = sqlite3.Row
         if db.execute("SELECT 1 FROM sqlite_master WHERE name='evidence_gate_log'").fetchone():
             raise ValueError("This copy has already been gated; start from a fresh copy")
+        # Snapshots assembled by vckg.kg carry each sentence's QA verdicts (joined exactly before any endpoint rewrite);
+        # older snapshots fall back to re-matching verdicts by span and names.
+        exact = "qa_verdicts" in {r[1] for r in db.execute("PRAGMA table_info(evidence)")}
+    index = {} if exact else load_qa_index(pipeline)
+    with closing(_ro(target)) as db:
+        db.row_factory = sqlite3.Row
         canon = Canon(db, er_db)
         nodes = {row["node_id"]: dict(row) for row in db.execute("SELECT * FROM nodes")}
         edges = {row["edge_uid"]: dict(row) for row in db.execute("SELECT * FROM edges")}
@@ -552,8 +557,12 @@ def gate(snapshot: Path, policy: str = "clean", pipeline: Path = PIPELINE, er_db
     for row in evidence:
         edge = edges[row["edge_uid"]]
         legacy = any(t in (row.get("source_edge_uids") or "") for t in LEGACY_TIERS)
-        verdicts, how = match_verdicts(index, (row["article_id"], int(row["evidence_start"]), int(row["evidence_end"])),
-                                       edge["predicate"], nodes[edge["subject_id"]], nodes[edge["object_id"]], canon)
+        if exact:
+            verdicts = json.loads(row["qa_verdicts"] or "[]")
+            how = "EXACT" if verdicts else "NO_QA_VERDICT"
+        else:
+            verdicts, how = match_verdicts(index, (row["article_id"], int(row["evidence_start"]), int(row["evidence_end"])),
+                                           edge["predicate"], nodes[edge["subject_id"]], nodes[edge["object_id"]], canon)
         match_stats[how] += 1
         if legacy and not verdicts:
             reason = ""

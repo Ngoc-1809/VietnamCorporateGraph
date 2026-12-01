@@ -81,8 +81,6 @@ def repair(snapshot: Path, staging: Path = Path("data/staging/staging.sqlite"),
     target = snapshot / "derived" / "unified.sqlite"
     if not target.exists() or not staging.exists():
         raise FileNotFoundError("The copied unified.sqlite and the local staging corpus are required")
-    if not (snapshot / "profile.sqlite").exists() or not (snapshot / "quarantine.sqlite").exists():
-        raise ValueError("The experiment must be a complete copy of the final-project snapshot")
 
     with closing(_readonly(target)) as graph:
         if graph.execute("SELECT 1 FROM sqlite_master WHERE name='name_repair_log'").fetchone():
