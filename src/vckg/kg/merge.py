@@ -19,7 +19,7 @@ Organisations (union-find, every merge logged with its rule):
 Guards: never merge a person with an organisation (except the rule above), agencies with companies (except curated
 groups), two nodes with different tickers, or two nodes already linked by an edge (except curated groups).
 
-Persons (``PERSON_SAME_NAME_NEAR_ORG``): the same full name (>= 3 syllables) and organisations that are the same, or
+Persons (``PERSON_SAME_NAME_NEAR_ORG``): the same full name with its tone marks (>= 3 syllables) and organisations that are the same, or
 directly linked as parent/subsidiary/owner (no agency, no hub above ``HUB_LIMIT``). merge-v2.1 tightened these rules
 after the audit in data/evaluation/wave2-merge-audit-20261129.
 
@@ -41,6 +41,7 @@ import yaml
 
 from vckg.kg.gate import latest_status
 from vckg.kg.precision import fold
+from vckg.kg.rules import person_key
 from vckg.kg.schema import copy_snapshot
 from vckg.kg.schema import network_metrics as _network_metrics
 
@@ -57,7 +58,7 @@ PERSON_LINKS = {"CHAIR_OF", "CEO_OF", "BOARD_MEMBER_OF", "FOUNDED", "OWNS_SHARES
 TIER_ORDER = ("A_CORROBORATED", "B_SINGLE_EVENT", "B_SINGLE_RULE", "C_SINGLE_LLM", "DERIVED")
 HUB_LIMIT = 30
 _STOP_KEYS = {"ngan hang", "cong ty", "tap doan", "tong cong ty", "ctcp", "quy", "bo", "so"}
-PERSON_TITLES = ("ty phu ", "doanh nhan ", "dai gia ", "ong ", "ba ")
+PERSON_TITLES = ("tỷ phú ", "doanh nhân ", "đại gia ", "ông ", "bà ")
 _CITY_FORMS = ((r"\b(?:tp ?hcm|tp ho chi minh|thanh pho hcm)\b", "thanh pho ho chi minh"), (r"\btp\b", "thanh pho"))
 
 
@@ -158,9 +159,9 @@ def load_curated(path: Path = CURATED) -> list[set[str]]:
 
 
 def load_curated_persons(path: Path = CURATED) -> dict[str, str]:
-    """Organisation-node name -> person full name (both folded), from the ``persons`` section."""
+    """Organisation-node name -> person full name (both as ``person_key``), from the ``persons`` section."""
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
-    return {fold(alias): fold(person) for person, aliases in (data.get("persons") or {}).items() for alias in aliases}
+    return {person_key(alias): person_key(person) for person, aliases in (data.get("persons") or {}).items() for alias in aliases}
 
 
 def registry_index(path: Path = REGISTRY) -> tuple[dict[str, str], dict[str, set[str]]]:
@@ -232,13 +233,13 @@ def person_title_merges(c: Clusters, nodes: dict[str, dict], curated_persons: di
     """Organisation nodes that are a titled person name (or curated as one) join the single person node of that name."""
     persons = defaultdict(list)
     for n, v in nodes.items():
-        key = fold(v["name"])
+        key = person_key(v["name"])
         if v["entity_type"] == "PERSON" and len(key.split()) >= 3:
             persons[key].append(n)
     for n, v in nodes.items():
         if v["entity_type"] == "PERSON":
             continue
-        key = fold(v["name"])
+        key = person_key(v["name"])
         name = curated_persons.get(key) or next((key[len(t):] for t in PERSON_TITLES if key.startswith(t)), "")
         if len({c.find(p) for p in persons.get(name, ())}) == 1:
             c.union(persons[name][0], n, "PERSON_TITLE_AS_ORG", name, allow_kinds=True, allow_linked=True, allow_person=True)
@@ -265,7 +266,7 @@ def person_merges(c: Clusters, nodes: dict[str, dict], edges: list[dict]) -> Non
 
     by_name = defaultdict(list)
     for n, v in nodes.items():
-        key = fold(v["name"])
+        key = person_key(v["name"])  # tone marks kept: Thiện and Thiền are two people
         if v["entity_type"] == "PERSON" and len(key.split()) >= 3 and person_orgs.get(n):
             by_name[key].append(n)
     for key, group in by_name.items():

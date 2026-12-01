@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import re
+import unicodedata
 from collections import defaultdict
 from pathlib import Path
 
@@ -11,6 +13,35 @@ from vckg.entity_linking.generic import is_generic_entity
 from vckg.entity_linking.normalize import fold, slugify
 from vckg.kg.generic_repair import agency_key, propose
 from vckg.kg.schema import ROOT
+
+# Old-style tone placement -> new style, so "Hoà"/"Hòa" and "Thuỷ"/"Thủy" give the same key.
+_TONE_PLACEMENT = {"oà": "òa", "oá": "óa", "oả": "ỏa", "oã": "õa", "oạ": "ọa", "oè": "òe", "oé": "óe", "oẻ": "ỏe",
+                   "oẽ": "õe", "oẹ": "ọe", "uỳ": "ùy", "uý": "úy", "uỷ": "ủy", "uỹ": "ũy", "uỵ": "ụy"}
+
+
+def person_key(name: str) -> str:
+    """Comparison key for a person's name that KEEPS the Vietnamese tone marks.
+
+    "Nguyễn Văn Thiện" and "Nguyễn Văn Thiền" are different people; ``fold`` (accents stripped) would make them equal.
+    Case, spacing, punctuation and old/new tone placement are normalised."""
+    text = unicodedata.normalize("NFC", name or "").lower()
+    for old, new in _TONE_PLACEMENT.items():
+        text = text.replace(old, new)
+    return " ".join(re.findall(r"\w+", text))
+
+
+def tone_variant(name: str, text: str) -> str | None:
+    """The spelling of a person's name that the sentence itself uses, when it differs from ``name`` only in accents.
+
+    Upstream steps compared names without accents, so a sentence about "Nguyễn Văn Thiện" can arrive attached to a node
+    named "Nguyễn Văn Thiền". Returns None when the sentence has the node's spelling, or no single other spelling."""
+    key = person_key(name)
+    if not key or not text or f" {key} " in f" {person_key(text)} ":
+        return None
+    words = re.findall(r"\w+", unicodedata.normalize("NFC", text))
+    size, target = len(key.split()), fold(name)
+    found = {" ".join(words[i:i + size]) for i in range(len(words) - size + 1) if fold(" ".join(words[i:i + size])) == target}
+    return found.pop() if len(found) == 1 else None
 
 EXCLUSIONS = ROOT / "config/final_project_exclusions.csv"
 TIERS = {"LEGACY_OFFICIAL", "QA_PASS"}
@@ -65,7 +96,7 @@ def _merge_person_ids(
     for subject, predicate, object_ in grouped:
         node = nodes[subject]
         if predicate in PERSON_ROLE_RELATIONS and node["entity_type"] == "PERSON":
-            matches[(fold(node["name"]), predicate, object_)].add(subject)
+            matches[(person_key(node["name"]), predicate, object_)].add(subject)
     parent: dict[str, str] = {}
 
     def find(node: str) -> str:

@@ -41,10 +41,12 @@ from vckg.kg.rules import (
     _merge_person_ids,
     _official,
     _repair,
+    person_key,
+    tone_variant,
 )
 from vckg.kg.schema import SCHEMA
 
-VERSION = "kg-assemble-v1"
+VERSION = "kg-assemble-v2"
 ROOT = Path(__file__).resolve().parents[3]
 PIPELINE = ROOT / "data" / "pipeline"
 STAGING = ROOT / "data" / "staging" / "staging.sqlite"
@@ -156,6 +158,17 @@ def assemble(er_dir: Path, out: Path, pipeline: Path = PIPELINE, staging: Path =
     for row in rows:
         row["_verdicts"] = verdicts.lookup(row)
         counters["evidence_with_qa_verdict" if row["_verdicts"] else "evidence_without_qa_verdict"] += 1
+
+    # ---- 1b. a person endpoint takes the spelling its own sentence uses (tone marks tell people apart: Thiện != Thiền)
+    for row in rows:
+        for side in ("subject", "object"):
+            base = nodes.get(row[f"{side}_id"])
+            variant = tone_variant(row[f"{side}_name"], row["evidence_text"]) if base and base["entity_type"] == "PERSON" else None
+            if variant:
+                split_id = f"{base['node_id']}~{hashlib.sha1(person_key(variant).encode()).hexdigest()[:8]}"
+                nodes.setdefault(split_id, {**base, "node_id": split_id, "name": variant, "aliases": "", "original_ids": base["node_id"]})
+                row[f"{side}_id"], row[f"{side}_name"] = split_id, variant
+                counters["person_tone_variant_split"] += 1
 
     # ---- 2. validated rows: official status + grounded, specific endpoints; candidate rows: endpoint repairs
     validated, candidates, repair_log = [], [], []

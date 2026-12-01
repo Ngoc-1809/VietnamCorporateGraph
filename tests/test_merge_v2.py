@@ -11,6 +11,7 @@ from vckg.kg.merge import (
     same_compact,
 )
 from vckg.kg.precision import fold
+from vckg.kg.rules import person_key
 
 
 def _nodes(**spec):
@@ -74,7 +75,7 @@ def test_titled_person_typed_as_organisation_joins_the_person():
                    g=("Tập đoàn Phạm Nhật Vượng", "ORGANIZATION"), h=("Tập đoàn Nguyễn Hoàng", "ORGANIZATION"),
                    q=("Nguyễn Hoàng", "PERSON"))
     c = Clusters(nodes, {}, set())
-    person_title_merges(c, nodes, {"tap doan pham nhat vuong": "pham nhat vuong"})
+    person_title_merges(c, nodes, {person_key("Tập đoàn Phạm Nhật Vượng"): person_key("Phạm Nhật Vượng")})
     assert c.find("t") == c.find("p") == c.find("g")
     assert c.find("h") != c.find("q")  # a company named after a person is not curated, so it stays a company
     assert _canonical(c.members[c.find("p")], nodes, {}, Counter({"g": 18, "t": 9, "p": 6})) == "p"
@@ -85,3 +86,13 @@ def test_titled_name_with_two_different_people_is_not_merged():
     c = Clusters(nodes, {}, set())
     person_title_merges(c, nodes, {})
     assert c.find("t") == "t"
+
+
+def test_person_names_differing_only_in_tone_marks_are_different_people():
+    nodes = _nodes(p1=("Nguyễn Văn Thiện", "PERSON"), p2=("Nguyễn Văn Thiền", "PERSON"), p3=("Nguyễn Văn Thiện", "PERSON"),
+                   x=("Công ty X", "ORGANIZATION"))
+    edges = [{"subject_id": p, "predicate": "CHAIR_OF", "object_id": "x"} for p in ("p1", "p2", "p3")]
+    c = Clusters(nodes, {}, set())
+    person_merges(c, nodes, edges)
+    assert c.find("p1") == c.find("p3") != c.find("p2")
+    assert person_key("Nguyễn Thị Hoà") == person_key("nguyễn thị  Hòa")

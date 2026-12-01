@@ -1,4 +1,5 @@
 from vckg.kg.assemble import VerdictIndex, _edge_key, generic_node
+from vckg.kg.rules import tone_variant
 
 
 def _index(entity_map, person_merges=None, spans=None):
@@ -48,3 +49,11 @@ def test_symmetric_relations_match_either_direction():
     assert len(_index({}, spans=spans).lookup(row)) == 1
     assert _edge_key("org:b", "PARTNERS_WITH", "org:a") == ("org:a", "PARTNERS_WITH", "org:b")
     assert _edge_key("org:b", "OWNS_SHARES_IN", "org:a") == ("org:b", "OWNS_SHARES_IN", "org:a")
+
+
+def test_person_endpoint_takes_the_spelling_of_its_sentence():
+    text = "Ông Nguyễn Văn Thiện, Chủ tịch HĐQT Tập đoàn Xuân Thiện cho biết"
+    assert tone_variant("Nguyễn Văn Thiền", text) == "Nguyễn Văn Thiện"
+    assert tone_variant("Nguyễn Văn Thiện", text) is None          # same spelling: nothing to change
+    assert tone_variant("Nguyễn Thị Hòa", "bà Nguyễn Thị Hoà") is None  # old/new tone placement is the same name
+    assert tone_variant("Trần Văn An", "ông Nguyễn Văn Bình") is None   # name not in the sentence at all
