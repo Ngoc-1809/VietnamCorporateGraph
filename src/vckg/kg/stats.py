@@ -5,9 +5,11 @@ writes ``derived/network_stats.json``; the small-world block is also copied into
 app can show it.
 
 Small world is shown on the largest connected component (the whole graph is not connected): the exact average shortest
-path length L and the average clustering C are compared with Erdős–Rényi G(n, m) graphs of the same size
-(L_rand, C_rand averaged over ``trials``), sigma = (C / C_rand) / (L / L_rand). Paths in the random graphs are estimated
-from ``random_sources`` BFS sources to keep the run short.
+path length L and the average clustering C are compared with Erdős–Rényi G(n, m) graphs of the same size,
+sigma = (C / C_rand) / (L / L_rand). L_rand is averaged over ``trials`` random graphs (paths estimated from
+``random_sources`` BFS sources to keep the run short). C_rand is the expected clustering of G(n, m), 2m / (n(n - 1)):
+with a mean degree near 2 a random graph holds only a handful of triangles, so the clustering measured on a few samples
+swings by an order of magnitude between seeds and would make sigma meaningless. The sampled value is still reported.
 """
 from __future__ import annotations
 
@@ -23,7 +25,7 @@ from pathlib import Path
 
 import networkx as nx
 
-VERSION = "network-stats-v1"
+VERSION = "network-stats-v2"
 
 
 def _bfs_lengths(graph: nx.Graph, sources) -> tuple[float, int]:
@@ -49,13 +51,15 @@ def small_world(graph: nx.Graph, trials: int = 5, random_sources: int = 500, see
         sources = rng.sample(list(reference.nodes), min(random_sources, reference.number_of_nodes()))
         random_l.append(_bfs_lengths(reference, sources)[0])
         random_c.append(nx.average_clustering(reference))
-    l_rand, c_rand = statistics.mean(random_l), statistics.mean(random_c)
+    l_rand, c_sampled = statistics.mean(random_l), statistics.mean(random_c)
+    c_rand = 2 * m / (n * (n - 1)) if n > 1 else 0.0
     mean_degree = 2 * m / n
     return {"nodes": n, "edges": m, "share_of_graph": round(n / graph.number_of_nodes(), 4),
             "mean_degree": round(mean_degree, 3),
             "average_shortest_path": round(path_length, 3), "diameter": diameter,
             "average_clustering": round(clustering, 4), "transitivity": round(nx.transitivity(giant), 4),
-            "random_average_shortest_path": round(l_rand, 3), "random_average_clustering": round(c_rand, 5),
+            "random_average_shortest_path": round(l_rand, 3), "random_average_clustering": round(c_rand, 6),
+            "random_sampled_clustering": round(c_sampled, 6),
             "theoretical_random_path_ln_n_over_ln_k": round(math.log(n) / math.log(mean_degree), 3) if mean_degree > 1 else None,
             "sigma": round((clustering / c_rand) / (path_length / l_rand), 2) if c_rand and path_length else None,
             "random_trials": trials, "random_bfs_sources": random_sources}
