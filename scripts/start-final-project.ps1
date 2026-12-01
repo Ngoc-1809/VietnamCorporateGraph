@@ -7,8 +7,8 @@ Set-Location -LiteralPath $projectRoot
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $snapshot = (Get-Content 'data\final_project\ACTIVE.txt' -Raw).Trim()
 if (-not (Test-Path -LiteralPath (Join-Path $snapshot 'derived\unified.sqlite'))) {
-    uv run python -m vckg.final_project.unified $snapshot
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    Write-Host "No graph in $snapshot. Build one first: .\scripts\rebuild-final-project.ps1" -ForegroundColor Red
+    exit 2
 }
 if (-not $NoNeo4j) {
     & "$projectRoot\scripts\start-neo4j.ps1"

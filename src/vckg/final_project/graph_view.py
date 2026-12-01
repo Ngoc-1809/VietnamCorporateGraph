@@ -7,33 +7,24 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from vckg.final_project.display_aggregate import passed_view
-from vckg.final_project.unified import derived_dir
+from vckg.kg.schema import derived_dir
 
-GraphMode = Literal["passed", "quarantine", "unified"]
+GraphMode = Literal["unified"]
 
 
 @lru_cache(maxsize=6)
 def load_graph(snapshot: str, mode: GraphMode) -> tuple[dict[str, dict], list[dict]]:
     """Cache only graph metadata; evidence text is loaded on demand."""
-    path = (derived_dir(Path(snapshot)) / "unified.sqlite" if mode == "unified" else
-            Path(snapshot) / ("profile.sqlite" if mode == "passed" else "quarantine.sqlite"))
+    path = derived_dir(Path(snapshot)) / "unified.sqlite"
     connection = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)
     connection.row_factory = sqlite3.Row
     try:
         nodes = {row["node_id"]: dict(row) for row in connection.execute(
             "SELECT node_id,name,entity_type,identity_status,degree,pagerank,community,component,core_number "
             "FROM nodes")}
-        if mode == "passed":
-            edges = [dict(row) for row in passed_view(snapshot).edges.values()]
-        elif mode == "quarantine":
-            edges = [dict(row) for row in connection.execute(
-                "SELECT edge_uid,subject_id,object_id,predicate,factual_status,article_count,evidence_count "
-                "FROM edges WHERE endpoint_quality='ELIGIBLE'")]
-        else:
-            edges = [dict(row) for row in connection.execute(
-                "SELECT edge_uid,subject_id,object_id,predicate,factual_status,article_count,evidence_count "
-                "FROM edges")]
+        edges = [dict(row) for row in connection.execute(
+            "SELECT edge_uid,subject_id,object_id,predicate,factual_status,article_count,evidence_count "
+            "FROM edges")]
     finally:
         connection.close()
     return nodes, edges

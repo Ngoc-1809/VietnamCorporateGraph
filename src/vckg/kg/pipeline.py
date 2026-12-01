@@ -1,10 +1,11 @@
-"""The graph build: one command, one snapshot, four stages that write into the same ``derived/unified.sqlite``.
+"""The graph build: one command, one snapshot, stages that all write into the same ``derived/unified.sqlite``.
 
-    assemble  ER v2 evidence rows + exact QA verdicts -> eligible sentences -> one edge per triple   (kg.assemble)
-    names     full organisation names taken from the articles themselves                            (final_project.name_repair)
-    gate      sentence-level quality rules + status + support tier, then edge-level precision rules  (evidence_gate, precision_filter)
-    merge     display-level entity consolidation (aliases, legal names, people at the same company)   (merge_v2)
-    analyse   PageRank, Louvain, k-core, small-world statistics                                      (network_stats)
+    assemble   ER v2 evidence rows + exact QA verdicts -> eligible sentences -> one edge per triple   (kg.assemble)
+    names      full organisation names taken from the articles themselves                            (kg.names)
+    gate       sentence-level quality rules, status and support tier                                 (kg.gate)
+    precision  edge-level rules for single-sentence LLM edges and generic organisation names         (kg.precision)
+    merge      display-level entity consolidation (aliases, legal names, people at the same company)   (kg.merge)
+    analyse    PageRank, Louvain, k-core, small-world statistics                                      (kg.stats)
 
 Every stage records what it kept, dropped or merged in its own log table of the same database, so the snapshot
 explains itself. Profiles: ``full`` keeps every support tier; ``core`` keeps corroborated (A) and single-event (B)
@@ -18,10 +19,10 @@ from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 
-from vckg.final_project import evidence_gate, merge_v2, name_repair, network_stats, precision_filter
-from vckg.kg.assemble import PIPELINE, ROOT, STAGING, assemble
+from vckg.kg import gate, merge, names, precision, stats
+from vckg.kg.assemble import PIPELINE, STAGING, assemble
+from vckg.kg.schema import OUT
 
-OUT = ROOT / "data" / "final_project"
 PROFILES = {"full": None, "core": {"A_CORROBORATED", "B_SINGLE_EVENT"}}
 
 
@@ -47,17 +48,17 @@ def build(er_dir: Path, profile: str = "full", name: str | None = None, out_root
 
     done("assemble", assemble(er_dir, snapshot, pipeline=pipeline, staging=staging)["assemble"])
     fts = er_dir / "corpus_fts.sqlite"
-    repaired = name_repair.repair(snapshot, staging, fts if fts.exists() else None)
+    repaired = names.repair(snapshot, staging, fts if fts.exists() else None)
     done("names", {"changed": repaired.get("changed"), "unresolved": repaired.get("unresolved")})
-    gated = evidence_gate.gate(snapshot, policy="clean_id", pipeline=pipeline, er_db=er_dir / "er_v2.sqlite",
+    gated = gate.gate(snapshot, policy="clean_id", pipeline=pipeline, er_db=er_dir / "er_v2.sqlite",
                                tiers=PROFILES[profile])
     done("gate", {"evidence_match": gated["evidence_match"], "edge_reasons": gated["edge_reasons"]})
-    filtered = precision_filter.apply(snapshot)
+    filtered = precision.apply(snapshot)
     done("precision", filtered["reasons"])
-    merged = merge_v2.apply(snapshot)
+    merged = merge.apply(snapshot)
     done("merge", merged["merged_nodes_by_rule"])
-    stats = network_stats.compute(snapshot)
-    done("analyse", {"small_world": stats["small_world"], "components": stats["components"]})
+    network = stats.compute(snapshot)
+    done("analyse", {"small_world": network["small_world"], "components": network["components"]})
     metrics_path = snapshot / "derived" / "unified_metrics.json"
     metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
     metrics.update({"snapshot_id": f"{snapshot.name}-unified", "profile": profile, "er_dir": str(er_dir), "build_stages": stages})

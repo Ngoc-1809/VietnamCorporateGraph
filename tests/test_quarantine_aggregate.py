@@ -5,7 +5,7 @@ import json
 import sqlite3
 
 from vckg.final_project.app import _evidence
-from vckg.final_project.quarantine_aggregate import (
+from vckg.kg.role_rules import (
     aggregate,
     person_overlay,
     resolve_role_org_aliases,

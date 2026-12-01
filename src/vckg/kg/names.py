@@ -16,7 +16,7 @@ from contextlib import closing
 from pathlib import Path
 
 from vckg.entity_linking.normalize import fold, strip_accents
-from vckg.final_project.build import OUT
+from vckg.kg.schema import OUT
 
 WORDS = re.compile(r"[^\W_]+", re.UNICODE)
 ORGANIZATION_TYPES = {"ORGANIZATION", "BANK"}

@@ -1,4 +1,4 @@
-"""Export and install the exact SQLite snapshot used by the local graph website."""
+"""Export and install the exact graph database the web app displays (for teammates without the raw corpus)."""
 from __future__ import annotations
 
 import argparse
@@ -12,18 +12,12 @@ import zipfile
 from contextlib import closing
 from pathlib import Path
 
-from vckg.final_project.build import OUT
-from vckg.final_project.unified import build as build_unified
-from vckg.final_project.unified import derived_dir
+from vckg.kg.schema import OUT
 
-DATABASES = ("profile.sqlite", "quarantine.sqlite")
-METADATA = ("metrics.json", "quarantine_metrics.json", "modes.json")
-REQUIRED = (*DATABASES, *METADATA)
-# The displayed graph (after evidence gate, precision filter and merge) lives only in derived/unified.sqlite; ship it so
-# the receiver sees exactly the same graph instead of a unified graph rebuilt from the two source databases.
-OPTIONAL = ("derived/unified.sqlite", "derived/unified_metrics.json")
-MANIFEST_VERSION = 2
-SUPPORTED_VERSIONS = (1, 2)
+GRAPH_DB = "derived/unified.sqlite"
+REQUIRED = (GRAPH_DB, "derived/unified_metrics.json")
+OPTIONAL = ("derived/network_stats.json", "build.json")
+MANIFEST_VERSION = 3
 
 
 def _digest(path: Path) -> str:
@@ -42,48 +36,38 @@ def _counts(path: Path) -> dict[str, int]:
                 for table in ("nodes", "edges", "evidence")}
 
 
-def _validate_snapshot(folder: Path) -> dict[str, dict[str, int]]:
+def _validate_snapshot(folder: Path) -> dict[str, int]:
     missing = [name for name in REQUIRED if not (folder / name).is_file()]
     if missing:
         raise FileNotFoundError(f"Snapshot is incomplete: {', '.join(missing)}")
-    counts = {name: _counts(folder / name) for name in DATABASES}
-    for name, database in (("metrics.json", "profile.sqlite"),
-                           ("quarantine_metrics.json", "quarantine.sqlite")):
-        metrics = json.loads((folder / name).read_text(encoding="utf-8-sig"))
-        for label, key in (("node_count", "nodes"), ("edge_count", "edges"),
-                           ("evidence_count", "evidence")):
-            if label in metrics and metrics[label] != counts[database][key]:
-                raise ValueError(f"{name}: {label} does not match {database}")
-    json.loads((folder / "modes.json").read_text(encoding="utf-8-sig"))
+    counts = _counts(folder / GRAPH_DB)
+    metrics = json.loads((folder / "derived/unified_metrics.json").read_text(encoding="utf-8-sig"))
+    for label, key in (("node_count", "nodes"), ("edge_count", "edges"), ("evidence_count", "evidence")):
+        if label in metrics and metrics[label] != counts[key]:
+            raise ValueError(f"unified_metrics.json: {label} does not match the database")
     return counts
 
 
 def export_snapshot(snapshot: Path, archive: Path) -> dict:
-    """Make consistent read-only SQLite backup copies, then archive the copies."""
+    """Make a consistent backup copy of the graph database, then archive it with a checksummed manifest."""
     snapshot = snapshot.resolve()
     _validate_snapshot(snapshot)
     archive.parent.mkdir(parents=True, exist_ok=True)
+    files = [*REQUIRED, *(name for name in OPTIONAL if (snapshot / name).is_file())]
     with tempfile.TemporaryDirectory(prefix="vckg-share-", dir=archive.parent) as scratch:
         staging = Path(scratch)
-        present = [name for name in OPTIONAL if (snapshot / name).is_file()]
         (staging / "derived").mkdir()
-        for name in (*DATABASES, *(n for n in present if n.endswith(".sqlite"))):
-            source = snapshot / name
-            with closing(sqlite3.connect(f"file:{source.as_posix()}?mode=ro", uri=True)) as src, \
-                    closing(sqlite3.connect(staging / name)) as dst:
-                src.backup(dst)
-        for name in (*METADATA, *(n for n in present if not n.endswith(".sqlite"))):
+        with closing(sqlite3.connect(f"file:{(snapshot / GRAPH_DB).as_posix()}?mode=ro", uri=True)) as src, \
+                closing(sqlite3.connect(staging / GRAPH_DB)) as dst:
+            src.backup(dst)
+        for name in files[1:]:
             shutil.copy2(snapshot / name, staging / name)
         counts = _validate_snapshot(staging)
-        files = (*REQUIRED, *present)
-        manifest = {"format": "vckg-final-project-sqlite", "version": MANIFEST_VERSION,
-                    "source_snapshot": snapshot.name, "counts": counts,
-                    "unified_counts": _counts(staging / OPTIONAL[0]) if OPTIONAL[0] in present else None,
-                    "files": {name: {"sha256": _digest(staging / name),
-                                     "bytes": (staging / name).stat().st_size} for name in files}}
+        manifest = {"format": "vckg-graph-sqlite", "version": MANIFEST_VERSION, "source_snapshot": snapshot.name,
+                    "counts": counts, "files": {name: {"sha256": _digest(staging / name),
+                                                       "bytes": (staging / name).stat().st_size} for name in files}}
         temporary_zip = staging / "archive.zip"
-        with zipfile.ZipFile(temporary_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6,
-                             allowZip64=True) as bundle:
+        with zipfile.ZipFile(temporary_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6, allowZip64=True) as bundle:
             bundle.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
             for name in files:
                 bundle.write(staging / name, f"snapshot/{name}")
@@ -91,22 +75,20 @@ def export_snapshot(snapshot: Path, archive: Path) -> dict:
             if bundle.testzip() is not None:
                 raise ValueError("Archive failed ZIP checksum verification")
         os.replace(temporary_zip, archive)
-    return {**manifest, "archive": str(archive), "archive_sha256": _digest(archive),
-            "archive_bytes": archive.stat().st_size}
+    return {**manifest, "archive": str(archive), "archive_sha256": _digest(archive), "archive_bytes": archive.stat().st_size}
 
 
 def install_snapshot(archive: Path, output_root: Path = OUT) -> dict:
-    """Verify archive paths and content before selecting the installed snapshot."""
+    """Verify archive paths, checksums and row counts before pointing ACTIVE.txt at the installed snapshot."""
     output_root.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(archive) as bundle:
         manifest = json.loads(bundle.read("manifest.json")) if "manifest.json" in bundle.namelist() else {}
-        if manifest.get("format") != "vckg-final-project-sqlite" or manifest.get("version") not in SUPPORTED_VERSIONS:
-            raise ValueError("Unsupported VCKG snapshot archive")
+        if (manifest.get("format"), manifest.get("version")) != ("vckg-graph-sqlite", MANIFEST_VERSION):
+            raise ValueError("Unsupported VCKG snapshot archive (export it again with this version)")
         files = set(manifest.get("files", {}))
         if not set(REQUIRED) <= files <= set(REQUIRED) | set(OPTIONAL):
             raise ValueError("Manifest does not match required files")
-        expected_paths = {"manifest.json", *(f"snapshot/{name}" for name in files)}
-        if set(bundle.namelist()) != expected_paths:
+        if set(bundle.namelist()) != {"manifest.json", *(f"snapshot/{name}" for name in files)}:
             raise ValueError("Archive has missing or unexpected paths")
         source_name = manifest.get("source_snapshot", "")
         if not source_name or Path(source_name).name != source_name or any(c in source_name for c in "\\/:"):
@@ -131,13 +113,8 @@ def install_snapshot(archive: Path, output_root: Path = OUT) -> dict:
                 counts = _validate_snapshot(staging)
                 if counts != manifest["counts"]:
                     raise ValueError("Database row counts do not match manifest")
-                if manifest.get("unified_counts") and _counts(staging / OPTIONAL[0]) != manifest["unified_counts"]:
-                    raise ValueError("Unified graph row counts do not match manifest")
                 staging.rename(target)
-    if not (derived_dir(target) / "unified.sqlite").exists():
-        build_unified(target)
-    active = output_root / "ACTIVE.txt"
-    pending = output_root / "ACTIVE.txt.tmp"
+    active, pending = output_root / "ACTIVE.txt", output_root / "ACTIVE.txt.tmp"
     pending.write_text(str(target.resolve()), encoding="utf-8")
     os.replace(pending, active)
     return {"snapshot": str(target), "counts": counts, "active": str(active)}

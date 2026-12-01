@@ -16,8 +16,7 @@ $env:VCKG_FINAL_SNAPSHOT = $snapshot
 $env:VCKG_DISABLE_NEO4J = '1'
 $env:VCKG_DISABLE_OLLAMA = '1'
 if (-not (Test-Path -LiteralPath (Join-Path $snapshot 'derived\unified.sqlite'))) {
-    & "$projectRoot\.venv\Scripts\python.exe" -m vckg.final_project.unified $snapshot
-    if ($LASTEXITCODE -ne 0) { throw 'Could not build the unified graph from the installed SQLite snapshot' }
+    throw 'The installed snapshot has no derived\unified.sqlite; install a demo archive exported by this version'
 }
 Write-Host "Snapshot: $snapshot"
 Write-Host "Open http://127.0.0.1:$Port/ (Ctrl+C to stop)"

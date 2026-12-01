@@ -1,4 +1,4 @@
-from vckg.final_project.precision_filter import edge_reason, fold, generic_org_name, mentions, node_surfaces
+from vckg.kg.precision import edge_reason, fold, generic_org_name, mentions, node_surfaces
 
 
 def _node(name, kind="ORGANIZATION", identity="ARTICLE_GROUNDED", node_id=None):

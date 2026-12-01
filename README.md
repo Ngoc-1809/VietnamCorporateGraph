@@ -38,7 +38,7 @@ tố có cơ quan cụ thể: 1.185; B — mẫu luật cấu trúc, một câu:
 
 Đường đi ngắn hơn và phân cụm cao hơn hẳn đồ thị ngẫu nhiên (σ ≫ 1) cho thấy tính chất thế giới nhỏ trong thành phần lớn
 nhất. Chi tiết (top PageRank, cộng đồng lớn nhất, thành viên hạt nhân): `exports/vckg-graph-10k/network_stats.json`;
-tính lại bằng `uv run python -m vckg.final_project.network_stats`.
+tính lại bằng `uv run python -m vckg.kg.stats`.
 73% node chỉ có một cạnh: phần lớn công ty và người chỉ xuất hiện một lần trên báo, còn mạng sở hữu có dạng cây; 455 người giữ
 vai trò ở ≥ 2 tổ chức là các cầu nối chính giữa các cụm doanh nghiệp.
 
@@ -57,13 +57,17 @@ chặt hơn, ví dụ cho hỏi đáp có trích dẫn.
               GLiNER NER -> entity linking (registry định danh) -> mẫu luật quan hệ + Qwen 3.5 9B (Ollama)
               -> kiểm tra cứng + hybrid QA (PASS / QUARANTINE / REJECT, lý do theo từng câu)
 3. Gộp        graph/aggregate -> graph/preview -> entity_resolution/v2 (Global ER, có log và lý do)
-4. Đồ thị     final_project/build (tầng Passed) -> quarantine (+ generic_repair, quarantine_aggregate)
-              -> unified (một đồ thị) -> name_repair (tên tổ chức đầy đủ từ bài báo)
-              -> evidence_gate v4 (phán quyết QA từng câu + luật hậu kiểm + support_tier)
-              -> precision_filter v1 -> merge_v2 v2.1 -> ACTIVE.txt
-5. Sử dụng    final_project/app (FastAPI + Sigma.js: chân dung node, đường đi, cộng đồng, GraphRAG có trích dẫn)
-              final_project/edge_eval (lấy mẫu kiểm tra phân tầng, chấm điểm) · network_stats (thế giới nhỏ, PageRank, cộng đồng, k-core)
-              neo4j_sync: nạp đồ thị vào Neo4j, (:KGEntity)-[:CHAIR_OF|CEO_OF|...]->(:KGEntity)
+4. Đồ thị     python -m vckg.kg build --er <ER v2> [--profile full|core]: một lệnh, mọi bước ghi vào cùng một
+              derived/unified.sqlite, mỗi bước có bảng log riêng
+              assemble   bằng chứng ER v2 + phán quyết QA từng câu (nối chính xác) -> câu đủ điều kiện -> một cạnh/bộ ba
+              names      tên tổ chức đầy đủ lấy từ chính bài báo
+              gate       luật chất lượng theo câu, trạng thái, support_tier (A/B/C)
+              precision  luật theo cạnh cho cạnh chỉ có LLM và tên tổ chức chung chung
+              merge      gộp hiển thị: bí danh, tên pháp lý, người cùng công ty
+              analyse    PageRank, Louvain, k-core, thế giới nhỏ
+5. Sử dụng    final_project/app (FastAPI + Sigma.js: chân dung node, quan hệ 2 node, cộng đồng, GraphRAG có trích dẫn)
+              final_project/edge_eval (lấy mẫu kiểm tra phân tầng, chấm điểm)
+              final_project/neo4j_sync: nạp đồ thị vào Neo4j, (:KGEntity)-[:CHAIR_OF|CEO_OF|...]->(:KGEntity)
 ```
 
 Quy tắc chính (chi tiết trong `config/relations.yaml`):
@@ -119,7 +123,7 @@ cd T:\VietnamCorporateGraph
 . .\scripts\enter-project.ps1          # bắt buộc trước mọi lệnh python/uv/ollama
 .\scripts\verify-storage.ps1
 .\scripts\setup-env.ps1                # lần đầu
-uv run pytest                          # 443 test offline
+uv run pytest                          # 434 test offline
 uv run ruff check
 
 .\scripts\start-final-project.ps1              # mở đồ thị theo ACTIVE.txt (kèm nạp Neo4j; -NoNeo4j để bỏ qua)
@@ -177,8 +181,9 @@ src/vckg/
   jobs/                pipeline_worker (xử lý từng chunk có checkpoint)
   graph/               aggregate, preview, neo4j_validated, projection
   entity_resolution/   Global ER v2
-  final_project/       build, quarantine, unified, name_repair, evidence_gate, precision_filter, merge_v2,
-                       edge_eval, app + static, share, neo4j_sync
+  kg/                  dựng đồ thị: pipeline (lệnh build), assemble, gate, precision, merge, names, stats,
+                       rules / role_rules / generic_repair (luật thuần), schema
+  final_project/       ứng dụng: app + static, graph_view, relation_paths, share, neo4j_sync, edge_eval
 tests/         unit test offline (integration test đánh dấu @pytest.mark.integration)
 exports/       vckg-graph-10k/ (nodes.csv, edges.csv, graph.graphml, metrics.json, network_stats.json)
 reports/       final/ (báo cáo nộp), campaign summaries

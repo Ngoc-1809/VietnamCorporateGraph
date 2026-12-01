@@ -24,7 +24,7 @@ from collections import Counter, defaultdict
 from contextlib import closing
 from pathlib import Path
 
-from vckg.final_project.build import ROOT
+from vckg.kg.schema import ROOT
 
 EVAL_ROOT = ROOT / "data/evaluation"
 ARTICLES = ROOT / "data/staging/staging.sqlite"

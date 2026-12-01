@@ -24,8 +24,8 @@ from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 
-from vckg.final_project.evidence_gate import copy_snapshot
-from vckg.final_project.prune_lowercase import _network_metrics
+from vckg.kg.schema import copy_snapshot
+from vckg.kg.schema import network_metrics as _network_metrics
 
 VERSION = "precision-filter-v1"
 C_TIER = "C_SINGLE_LLM"

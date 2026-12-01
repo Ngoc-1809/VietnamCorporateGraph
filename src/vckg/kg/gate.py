@@ -38,8 +38,8 @@ from pathlib import Path
 from vckg.entity_linking.generic import is_generic_entity
 from vckg.entity_linking.normalize import fold
 from vckg.entity_resolution.core import best_date
-from vckg.final_project.build import OUT, ROOT
-from vckg.final_project.prune_lowercase import _network_metrics
+from vckg.kg.schema import OUT, ROOT
+from vckg.kg.schema import network_metrics as _network_metrics
 
 VERSION = "evidence-gate-v4"
 ER_DB = ROOT / "data/entity_resolution/final_20261120/er_v2.sqlite"

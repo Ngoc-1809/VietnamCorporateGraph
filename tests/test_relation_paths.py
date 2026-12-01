@@ -1,7 +1,7 @@
 import sqlite3
 
-from vckg.final_project.build import SCHEMA
 from vckg.final_project.relation_paths import SnapshotGraph, edge_strength, find_relation
+from vckg.kg.schema import SCHEMA
 
 NODES = [("a", "Tập đoàn A", "ORGANIZATION"), ("b", "Ngân hàng B", "BANK"), ("p", "Nguyễn Văn P", "PERSON"),
          ("x", "Công ty X", "ORGANIZATION"), ("y", "Công ty Y", "ORGANIZATION"), ("reg", "Ủy ban Chứng khoán", "REGULATOR")]

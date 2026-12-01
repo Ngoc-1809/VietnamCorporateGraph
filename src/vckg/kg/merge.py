@@ -32,9 +32,10 @@ from pathlib import Path
 
 import yaml
 
-from vckg.final_project.evidence_gate import copy_snapshot, latest_status
-from vckg.final_project.precision_filter import fold
-from vckg.final_project.prune_lowercase import _network_metrics
+from vckg.kg.gate import latest_status
+from vckg.kg.precision import fold
+from vckg.kg.schema import copy_snapshot
+from vckg.kg.schema import network_metrics as _network_metrics
 
 VERSION = "merge-v2.1"
 ROOT = Path(__file__).resolve().parents[3]

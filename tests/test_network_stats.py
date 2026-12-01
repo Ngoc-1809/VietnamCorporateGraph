@@ -3,8 +3,8 @@ import sqlite3
 
 import networkx as nx
 
-from vckg.final_project.build import SCHEMA
-from vckg.final_project.network_stats import compute, small_world
+from vckg.kg.schema import SCHEMA
+from vckg.kg.stats import compute, small_world
 
 
 def test_small_world_on_ring_lattice_with_shortcuts():

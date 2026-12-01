@@ -11,7 +11,7 @@ import json
 import pytest
 
 from vckg.final_project import edge_eval
-from vckg.final_project.evidence_gate import (
+from vckg.kg.gate import (
     agency_problem,
     endpoint_problem,
     evidence_rule,
@@ -152,7 +152,7 @@ def test_score_weights_strata_and_agreement(tmp_path):
 
 
 def test_support_tier():
-    from vckg.final_project.evidence_gate import support_tier
+    from vckg.kg.gate import support_tier
 
     one_llm = [{"method": "LLM", "article_id": "a1"}]
     assert support_tier("CEO_OF", one_llm, 1) == "C_SINGLE_LLM"

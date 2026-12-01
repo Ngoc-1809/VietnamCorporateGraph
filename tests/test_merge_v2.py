@@ -1,5 +1,5 @@
-from vckg.final_project.merge_v2 import Clusters, initials, node_aliases, person_merges, same_compact
-from vckg.final_project.precision_filter import fold
+from vckg.kg.merge import Clusters, initials, node_aliases, person_merges, same_compact
+from vckg.kg.precision import fold
 
 
 def _nodes(**spec):

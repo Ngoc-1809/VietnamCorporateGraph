@@ -18,19 +18,17 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from vckg.final_project.build import OUT
-from vckg.final_project.display_aggregate import passed_view
 from vckg.final_project.graph_view import communities as graph_communities
 from vckg.final_project.graph_view import options as graph_options
 from vckg.final_project.graph_view import overview as graph_overview
 from vckg.final_project.graph_view import subgraph as graph_subgraph
 from vckg.final_project.relation_paths import find_relation, neo4j_check, snapshot_graph
-from vckg.final_project.unified import derived_dir
+from vckg.kg.schema import OUT, derived_dir
 
 STATIC = Path(__file__).parent / "static"
 LOGGER = logging.getLogger(__name__)
 SOURCE_REF = re.compile(r"\[(\d+)\]")
-Mode = Literal["unified", "passed", "quarantine"]
+Mode = Literal["unified"]  # kept as a query parameter for link compatibility
 
 
 def _cites_retrieved_sources(answer: str, source_count: int) -> bool:
@@ -49,25 +47,18 @@ def snapshot_dir() -> Path:
     return root / (root / "LATEST.txt").read_text(encoding="utf-8").strip()
 
 
-def mode_metrics(mode: Mode) -> dict:
-    if mode == "unified":
-        path = derived_dir(snapshot_dir()) / "unified_metrics.json"
-        if not path.exists():
-            raise HTTPException(503, "Chưa có graph hợp nhất; chạy python -m vckg.final_project.unified <snapshot>.")
-        return json.loads(path.read_text(encoding="utf-8"))
-    filename = "metrics.json" if mode == "passed" else "quarantine_metrics.json"
-    path = snapshot_dir() / filename
+def mode_metrics(mode: Mode = "unified") -> dict:
+    path = derived_dir(snapshot_dir()) / "unified_metrics.json"
     if not path.exists():
-        raise HTTPException(503, f"Chưa có dữ liệu cho chế độ {mode}.")
+        raise HTTPException(503, "Chưa có đồ thị; chạy python -m vckg.kg build --er <thư mục ER v2>.")
     return json.loads(path.read_text(encoding="utf-8"))
 
 
 @contextmanager
 def db(mode: Mode = "unified") -> Iterator[sqlite3.Connection]:
-    path = (derived_dir(snapshot_dir()) / "unified.sqlite" if mode == "unified" else
-            snapshot_dir() / ("profile.sqlite" if mode == "passed" else "quarantine.sqlite"))
+    path = derived_dir(snapshot_dir()) / "unified.sqlite"
     if not path.exists():
-        raise HTTPException(503, "Chưa có snapshot ứng dụng; chạy vckg.final_project.build.")
+        raise HTTPException(503, "Chưa có đồ thị; chạy python -m vckg.kg build --er <thư mục ER v2>.")
     connection = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)
     connection.row_factory = sqlite3.Row
     try:
@@ -85,14 +76,9 @@ def _node(connection: sqlite3.Connection, node_id: str) -> dict:
 
 def _evidence(connection: sqlite3.Connection, edge_uid: str, limit: int = 3,
               mode: Mode = "unified", path_only: bool = False) -> list[dict]:
-    if mode == "passed":
-        view = passed_view(str(snapshot_dir()))
-        display_uid = view.raw_to_display.get(edge_uid, edge_uid)
-        return view.evidence.get(display_uid, [])[:limit]
     columns = {row[1] for row in connection.execute("PRAGMA table_info(evidence)")}
-    has_source_status = mode != "passed" and "source_factual_statuses" in columns
-    extra = (",factual_status,source_factual_statuses,source_edge_uids" +
-             (",quarantine_classes,status_adjustment" if mode == "quarantine" else "")) if has_source_status else ""
+    has_source_status = "source_factual_statuses" in columns
+    extra = ",factual_status,source_factual_statuses,source_edge_uids" if has_source_status else ""
     allowed = " AND factual_status!='DENIED'" if has_source_status and path_only else ""
     rows = [dict(row) for row in connection.execute(
         "SELECT article_id,source_url,publisher,published_at,evidence_text,extraction_method" + extra
@@ -103,7 +89,7 @@ def _evidence(connection: sqlite3.Connection, edge_uid: str, limit: int = 3,
         return rows[:limit]
     diverse, seen = [], set()
     for row in rows:
-        key = (row["factual_status"], row.get("quarantine_classes", ""))
+        key = row["factual_status"]
         if key not in seen:
             diverse.append(row)
             seen.add(key)
@@ -112,37 +98,11 @@ def _evidence(connection: sqlite3.Connection, edge_uid: str, limit: int = 3,
     return (diverse + [row for row in rows if row not in diverse])[:limit]
 
 
-def _path_neo4j(snapshot_id: str, start: str, target: str, mode: Mode = "passed") -> tuple[list[str], list[str]] | None:
-    try:
-        from vckg.graph.neo4j_sync import connect
-
-        node_label, edge_label = ("FEntity", "F_RELATION") if mode == "passed" else ("QEntity", "Q_RELATION")
-        quality_clause = "AND r.endpoint_quality='ELIGIBLE'" if mode == "quarantine" else ""
-        query = f"""
-            MATCH (a:{node_label} {{uid:$start}}), (b:{node_label} {{uid:$target}})
-            MATCH p=shortestPath((a)-[:{edge_label}*..3]-(b))
-            WHERE all(r IN relationships(p) WHERE r.snapshot_id=$snapshot {quality_clause})
-            RETURN [n IN nodes(p) | n.node_id] AS nodes,
-                   [r IN relationships(p) | r.edge_uid] AS edges
-        """
-        with connect() as driver, driver.session() as session:
-            record = session.run(query, start=f"{snapshot_id}|{start}", target=f"{snapshot_id}|{target}",
-                                 snapshot=snapshot_id).single()
-            return (record["nodes"], record["edges"]) if record else None
-    except Exception:  # optional Neo4j layer; SQLite keeps the local demo usable
-        LOGGER.exception("Neo4j path retrieval failed; using the same immutable SQLite snapshot")
-        return None
-
-
-def _path_sqlite(connection: sqlite3.Connection, start: str, target: str,
-                 mode: Mode = "passed") -> tuple[list[str], list[str]] | None:
+def _path_sqlite(connection: sqlite3.Connection, start: str, target: str) -> tuple[list[str], list[str]] | None:
     if start == target:
         return [start], []
     graph: dict[str, list[tuple[str, str]]] = {}
-    query = "SELECT subject_id, object_id, edge_uid FROM edges"
-    if mode == "quarantine":
-        query += " WHERE endpoint_quality='ELIGIBLE'"
-    for row in connection.execute(query):
+    for row in connection.execute("SELECT subject_id, object_id, edge_uid FROM edges"):
         graph.setdefault(row["subject_id"], []).append((row["object_id"], row["edge_uid"]))
         graph.setdefault(row["object_id"], []).append((row["subject_id"], row["edge_uid"]))
     queue = deque([(start, [start], [])])
@@ -163,19 +123,15 @@ def _path_sqlite(connection: sqlite3.Connection, start: str, target: str,
 
 
 def _path(connection: sqlite3.Connection, start: str, target: str, mode: Mode = "unified") -> dict:
-    snapshot_id = mode_metrics(mode)["snapshot_id"]
-    linked = None if mode == "unified" or os.environ.get("VCKG_DISABLE_NEO4J") == "1" else _path_neo4j(snapshot_id, start, target, mode)
-    backend = "Neo4j" if linked else "SQLite snapshot"
-    linked = linked or _path_sqlite(connection, start, target, mode)
+    backend = "SQLite snapshot"
+    linked = _path_sqlite(connection, start, target)
     if linked is None:
         return {"found": False, "hops": None, "nodes": [], "edges": [], "retrieval_backend": backend}
     node_ids, edge_ids = linked
     nodes = [_node(connection, node_id) for node_id in node_ids]
     edges = []
-    passed = passed_view(str(snapshot_dir())) if mode == "passed" else None
     for uid in edge_ids:
-        row = (passed.edges.get(passed.raw_to_display.get(uid, uid)) if passed else
-               connection.execute("SELECT * FROM edges WHERE edge_uid=?", (uid,)).fetchone())
+        row = connection.execute("SELECT * FROM edges WHERE edge_uid=?", (uid,)).fetchone()
         if row:
             display_uid = row["edge_uid"]
             edges.append({**dict(row), "evidence": _evidence(connection, display_uid,
@@ -298,17 +254,13 @@ def javascript():
 @app.get("/api/health")
 def health():
     directory = snapshot_dir()
-    return {"ok": (directory / "profile.sqlite").exists(), "snapshot": directory.name,
+    return {"ok": (derived_dir(directory) / "unified.sqlite").exists(), "snapshot": directory.name,
             "modes": {"unified": (derived_dir(directory) / "unified.sqlite").exists()}}
 
 
 @app.get("/api/stats")
 def stats(mode: Mode = "unified"):
-    metrics = mode_metrics(mode)
-    if mode == "passed":
-        return {**metrics, "display_edge_count": len(passed_view(str(snapshot_dir())).edges),
-                "source_edge_count": metrics["edge_count"]}
-    return metrics
+    return mode_metrics(mode)
 
 
 @app.get("/api/graph/overview")
@@ -355,18 +307,6 @@ def graph_subgraph_api(mode: Mode = "unified", scope: Literal["global", "communi
 def graph_edge_api(edge_uid: str, mode: Mode = "unified", offset: int = Query(0, ge=0),
                    limit: int = Query(20, ge=1, le=100)):
     with db(mode) as connection:
-        if mode == "passed":
-            view = passed_view(str(snapshot_dir()))
-            uid = view.raw_to_display.get(edge_uid, edge_uid)
-            edge = view.edges.get(uid)
-            if edge is None:
-                raise HTTPException(404, "Không tìm thấy cạnh trong snapshot")
-            subject = _node(connection, edge["subject_id"])["name"]
-            object_ = _node(connection, edge["object_id"])["name"]
-            evidence = view.evidence[uid]
-            return {"mode": mode, "edge": {**edge, "subject_name": subject, "object_name": object_},
-                    "evidence": evidence[offset:offset + limit], "offset": offset,
-                    "limit": limit, "total": len(evidence)}
         edge = connection.execute("""SELECT e.*, s.name AS subject_name, o.name AS object_name
             FROM edges e JOIN nodes s ON s.node_id=e.subject_id JOIN nodes o ON o.node_id=e.object_id
             WHERE e.edge_uid=?""", (edge_uid,)).fetchone()
@@ -379,29 +319,12 @@ def graph_edge_api(edge_uid: str, mode: Mode = "unified", offset: int = Query(0,
                 "offset": offset, "limit": limit, "total": edge["evidence_count"]}
 
 
-@app.get("/api/graph/review/{node_id:path}")
-def graph_review_api(node_id: str, offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=100)):
-    """Keep excluded candidate relations reviewable without drawing them as graph edges."""
-    with db("quarantine") as connection:
-        _node(connection, node_id)
-        where = "(e.subject_id=? OR e.object_id=?) AND e.endpoint_quality!='ELIGIBLE'"
-        total = connection.execute(f"SELECT count(*) FROM edges e WHERE {where}", (node_id, node_id)).fetchone()[0]
-        rows = connection.execute(f"""SELECT e.edge_uid,e.predicate,e.factual_status,e.endpoint_quality,
-            e.article_count,e.evidence_count,s.name AS subject_name,o.name AS object_name
-            FROM edges e JOIN nodes s ON s.node_id=e.subject_id JOIN nodes o ON o.node_id=e.object_id
-            WHERE {where} ORDER BY e.article_count DESC,e.evidence_count DESC,e.edge_uid LIMIT ? OFFSET ?""",
-                                  (node_id, node_id, limit, offset)).fetchall()
-        return {"node_id": node_id, "total": total, "offset": offset,
-                "relations": [dict(row) for row in rows]}
-
-
 @app.get("/api/search")
 def search(q: str = Query(min_length=2, max_length=100), limit: int = Query(20, ge=1, le=50),
            mode: Mode = "unified"):
     with db(mode) as connection:
-        quality = ",endpoint_quality" if mode == "quarantine" else ""
-        rows = connection.execute(f"""
-            SELECT node_id,name,entity_type,degree,pagerank,community,core_number{quality} FROM nodes
+        rows = connection.execute("""
+            SELECT node_id,name,entity_type,degree,pagerank,community,core_number FROM nodes
             WHERE name LIKE ? OR aliases LIKE ? ORDER BY degree DESC, pagerank DESC LIMIT ?
         """, (f"%{q}%", f"%{q}%", limit)).fetchall()
         return [dict(row) for row in rows]
@@ -410,9 +333,8 @@ def search(q: str = Query(min_length=2, max_length=100), limit: int = Query(20, 
 @app.get("/api/top")
 def top(limit: int = Query(15, ge=1, le=50), mode: Mode = "unified"):
     with db(mode) as connection:
-        where = "WHERE endpoint_quality='ELIGIBLE' AND degree>0" if mode == "quarantine" else ""
         return [dict(row) for row in connection.execute(
-            f"SELECT node_id,name,entity_type,degree,pagerank,community,core_number FROM nodes {where} "
+            "SELECT node_id,name,entity_type,degree,pagerank,community,core_number FROM nodes "
             "ORDER BY pagerank DESC LIMIT ?", (limit,))]
 
 
@@ -420,21 +342,6 @@ def top(limit: int = Query(15, ge=1, le=50), mode: Mode = "unified"):
 def profile(node_id: str, limit: int = Query(80, ge=1, le=200), mode: Mode = "unified"):
     with db(mode) as connection:
         node = _node(connection, node_id)
-        if mode == "passed":
-            view = passed_view(str(snapshot_dir()))
-            related = [edge for edge in view.edges.values()
-                       if node_id in (edge["subject_id"], edge["object_id"])]
-            related.sort(key=lambda edge: (-edge["article_count"], -edge["evidence_count"],
-                                           edge["edge_uid"]))
-            relations = []
-            for edge in related[:limit]:
-                subject = _node(connection, edge["subject_id"])
-                object_ = _node(connection, edge["object_id"])
-                relations.append({**edge, "subject_name": subject["name"], "object_name": object_["name"],
-                                  "subject_type": subject["entity_type"], "object_type": object_["entity_type"],
-                                  "evidence": view.evidence[edge["edge_uid"]][:6]})
-            return {"mode": mode, "node": node, "relations": relations,
-                    "shown": len(relations), "total": len(related)}
         rows = connection.execute("""
             SELECT e.*,s.name AS subject_name,o.name AS object_name,
                    s.entity_type AS subject_type,o.entity_type AS object_type
@@ -480,14 +387,6 @@ def ask(request: AskRequest):
         if not facts:
             return {"answer": "Đường đi chưa có đoạn chứng cứ để trả lời.", "path": graph_path,
                     "sources": [], "model_used": False}
-        if request.mode == "quarantine":
-            route = " → ".join(node["name"] for node in graph_path["nodes"])
-            statuses = ", ".join(dict.fromkeys(edge["factual_status"] for edge in graph_path["edges"]))
-            return {"answer": f"Đường ứng viên QUARANTINE ({graph_path['hops']} bước): {route}. "
-                              f"Trạng thái được ghi: {statuses}. Các quan hệ và danh tính trên đường này "
-                              "chưa qua kiểm định để dùng như sự kiện đã xác nhận; hãy mở bài báo và lý do giữ lại ở từng cạnh.",
-                    "path": graph_path, "sources": sources, "model_used": False,
-                    "warning": "QUARANTINE: ứng viên chưa được xác nhận"}
         start_name, target_name = graph_path["nodes"][0]["name"], graph_path["nodes"][-1]["name"]
         prompt = (f"Cặp được hỏi là A = {start_name}; B = {target_name}. "
                   f"Đường truy xuất giữa A và B có đúng {graph_path['hops']} cạnh. "

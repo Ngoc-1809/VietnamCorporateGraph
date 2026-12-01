@@ -30,12 +30,19 @@ import networkx as nx
 
 from vckg.entity_linking.generic import is_generic_entity
 from vckg.entity_linking.normalize import fold, slugify
-from vckg.final_project.build import EXCLUSIONS, SCHEMA, _endpoints_ok, _official
-from vckg.final_project.evidence_gate import load_qa_index
-from vckg.final_project.generic_repair import agency_key
-from vckg.final_project.quarantine import _repair
-from vckg.final_project.quarantine_aggregate import person_overlay, resolve_role_org_aliases, status_for_role
-from vckg.final_project.unified import EXTRA_GENERIC, SYMMETRIC, _merge_person_ids
+from vckg.kg.gate import load_qa_index
+from vckg.kg.generic_repair import agency_key
+from vckg.kg.role_rules import person_overlay, resolve_role_org_aliases, status_for_role
+from vckg.kg.rules import (
+    EXCLUSIONS,
+    EXTRA_GENERIC,
+    SYMMETRIC,
+    _endpoints_ok,
+    _merge_person_ids,
+    _official,
+    _repair,
+)
+from vckg.kg.schema import SCHEMA
 
 VERSION = "kg-assemble-v1"
 ROOT = Path(__file__).resolve().parents[3]

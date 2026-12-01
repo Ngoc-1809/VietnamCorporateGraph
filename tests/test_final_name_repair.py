@@ -6,8 +6,8 @@ from contextlib import closing
 import pytest
 
 from vckg.entity_linking.normalize import fold
-from vckg.final_project.build import SCHEMA
-from vckg.final_project.name_repair import _needs_repair, _surfaces, repair
+from vckg.kg.names import _needs_repair, _surfaces, repair
+from vckg.kg.schema import SCHEMA
 
 
 def test_surface_matching_requires_the_complete_name():
