@@ -46,6 +46,7 @@ data/graph_preview/
 data/entity_resolution/
 data/final_project/
 data/evaluation/
+data/chat/
 data/temp/
 
 # Offline QA replay copies and exports can contain article text and registry data.

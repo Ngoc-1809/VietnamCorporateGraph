@@ -1,142 +1,42 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="vi">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#081220">
-  <title>VCKG · Khám phá mạng quan hệ</title>
+  <title>VCKG · Bản đồ doanh nghiệp Việt Nam</title>
+  <meta name="description" content="Tra cứu quan hệ lãnh đạo, sở hữu, giao dịch và pháp lý của doanh nghiệp Việt Nam, dựng từ báo chí tài chính.">
+  <link rel="preload" href="/fonts/BeVietnamPro-Regular-vietnamese.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/BeVietnamPro-SemiBold-vietnamese.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/style.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2314243b'/%3E%3Cpath d='M8 22 14 10l5 8 5-6' stroke='%2337c2a4' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 </head>
 <body>
-  <a class="skip-link" href="#graph-panel">Đến bản đồ mạng</a>
-  <header class="site-header">
-    <div class="brand-block">
-      <span class="brand-mark" aria-hidden="true">V</span>
-      <div><div class="brand">VCKG <span>/ Graph Explorer</span></div><p>Mạng quan hệ doanh nghiệp từ báo chí Việt Nam</p></div>
+  <a class="skip-link" href="#main">Bỏ qua tới nội dung</a>
+  <header class="site-header" id="site-header">
+    <div class="header-inner">
+      <a class="brand" href="#/" aria-label="VCKG, về trang chủ">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7"/><path d="M8 22 14 10l5 8 5-6"/></svg>
+        <span class="brand-text"><b>VCKG</b><span>Bản đồ doanh nghiệp Việt Nam</span></span>
+      </a>
+      <nav class="main-nav" aria-label="Điều hướng chính">
+        <a href="#/" data-nav="home">Trang chủ</a>
+        <a href="#/quan-he" data-nav="relation">Tra quan hệ</a>
+        <a href="#/mang" data-nav="network">Toàn cảnh mạng</a>
+        <a href="#/tro-ly" data-nav="assistant" class="nav-assistant">Trợ lý</a>
+      </nav>
+      <div class="header-search" id="header-search"></div>
     </div>
-    <div class="header-search search-field">
-      <label for="search">Tìm thực thể</label>
-      <input id="search" type="search" placeholder="Tìm người, doanh nghiệp, cơ quan…" autocomplete="off">
-      <div id="search-results" class="suggestions"></div>
-    </div>
-    <div class="mode-control"><button id="open-relation" type="button" class="relation-cta">Tìm quan hệ 2 node</button></div>
   </header>
-  <main>
-    <div class="page-heading">
-      <div><p class="eyebrow">BẢN ĐỒ TRI THỨC DOANH NGHIỆP</p>
-        <h1>Khám phá mạng quan hệ</h1>
-        <p id="mode-note">Chọn cộng đồng hoặc tìm một thực thể để xem mạng quanh node.</p>
-        <span id="snapshot" class="snapshot-label"></span></div>
-      <div id="summary" class="summary" aria-live="polite">Đang tải số liệu…</div>
+  <div class="route-progress" id="route-progress" aria-hidden="true"></div>
+  <main id="main" tabindex="-1"></main>
+  <footer class="site-footer" id="site-footer">
+    <div class="footer-inner">
+      <div><b>VCKG</b> · Đồ thị tri thức doanh nghiệp Việt Nam dựng từ báo chí tài chính (CafeF, Vietstock).</div>
+      <div class="muted">Dữ liệu là những gì báo chí đưa tin và hệ thống trích xuất được, có thể chưa đầy đủ. Bị khởi tố hay bị
+        xử phạt không đồng nghĩa với bị kết tội. Không phải khuyến nghị đầu tư.</div>
     </div>
-    <div class="workspace">
-      <aside id="controls" class="controls panel" aria-label="Bộ lọc đồ thị">
-        <div class="panel-heading"><div><p class="eyebrow">KHÁM PHÁ</p><h2>Bộ lọc mạng</h2></div>
-          <button id="close-controls" class="icon-button close-button" type="button" aria-label="Đóng bộ lọc">×</button></div>
-        <div class="field"><span class="field-label">Phạm vi xem</span><div class="view-tabs" id="view-tabs" aria-label="Phạm vi xem">
-          <button type="button" data-view="overview" class="active">Tổng quan</button>
-          <button type="button" data-view="global">Toàn mạng</button>
-          <button type="button" data-view="neighborhood">Quanh node</button>
-        </div></div>
-        <section id="community-browser" class="community-browser" hidden aria-label="Danh sách cộng đồng">
-          <div class="community-browser-head"><h3>Cộng đồng</h3><button id="community-close" class="icon-button" type="button" aria-label="Đóng danh sách cộng đồng">×</button></div>
-          <label for="community-search">Tìm theo mã cộng đồng</label>
-          <input id="community-search" type="search" placeholder="Ví dụ: 12" autocomplete="off">
-          <div id="community-total" class="help" aria-live="polite"></div>
-          <div id="community-list" class="community-list"></div>
-          <button id="community-more" class="secondary-button" type="button" hidden>Xem thêm cộng đồng</button>
-        </section>
-        <div class="section-divider"></div>
-        <div class="limit-grid">
-          <div class="field"><label for="node-limit">Tối đa node</label><input id="node-limit" type="number" min="1" max="500" value="300"></div>
-          <div class="field"><label for="edge-limit">Tối đa cạnh</label><input id="edge-limit" type="number" min="0" max="1000" value="700"></div>
-        </div>
-        <div class="limit-grid">
-          <div class="field"><label for="min-degree">Cạnh kề tối thiểu</label><input id="min-degree" type="number" min="0" max="1000" value="1"></div>
-          <div class="field"><label for="hops">Độ sâu</label><select id="hops"><option>1</option><option>2</option><option>3</option></select></div>
-        </div>
-        <p class="help">Giới hạn vẽ giữ sơ đồ dễ đọc. Số node/cạnh đầy đủ luôn hiện trên bản đồ.</p>
-        <details class="filter-group"><summary>Loại thực thể</summary><div id="type-filters" class="checks"></div></details>
-        <details class="filter-group"><summary>Loại quan hệ</summary><div id="predicate-filters" class="checks"></div></details>
-        <div class="actions"><button id="apply" type="button" class="primary">Áp dụng bộ lọc</button>
-          <button id="reset" type="button" class="secondary-button">Đặt lại</button></div>
-        <p id="filter-note" class="help">Ở Tổng quan, giới hạn node/cạnh áp dụng sau khi mở mạng chi tiết.</p>
-      </aside>
-      <section id="graph-panel" class="graph-panel panel" aria-label="Bản đồ mạng">
-        <div class="stage-heading"><div><p class="eyebrow" id="graph-eyebrow">BẢN ĐỒ TỔNG QUAN</p>
-          <h2 id="graph-title">Cộng đồng trong mạng</h2><p id="graph-counts" class="muted" aria-live="polite">Đang tải…</p></div>
-          <div class="stage-actions"><button id="open-filters" type="button" class="mobile-action" aria-label="Mở bộ lọc">Bộ lọc</button>
-            <button id="browse-communities" type="button" class="secondary-button">Duyệt cộng đồng</button>
-            <button id="fit" type="button" class="secondary-button">Vừa khung</button></div></div>
-        <div id="graph" role="region" aria-label="Bản đồ mạng tương tác; danh sách quan hệ có thể duyệt bằng bàn phím ở bảng chi tiết"></div>
-        <div class="stage-footer"><span id="graph-note">Kéo để di chuyển · cuộn để phóng to · chọn node để xem chi tiết.</span>
-          <div id="graph-legend" class="legend" aria-label="Chú giải đồ thị">
-            <span><i class="legend-dot person"></i> Người</span><span><i class="legend-dot organization"></i> Tổ chức</span>
-            <span><i class="legend-dot authority"></i> Cơ quan</span><span><i class="legend-line"></i> <span id="legend-relation">Quan hệ</span></span><span id="legend-path" hidden><i class="legend-line path"></i> <span id="legend-path-text">Đường đang chọn</span></span>
-          </div></div>
-      </section>
-      <aside id="inspector-panel" class="inspector panel" aria-label="Chân dung và bằng chứng">
-        <div class="panel-heading inspector-head">
-          <div class="panel-tabs" role="tablist" aria-label="Nội dung bảng chi tiết">
-            <button type="button" role="tab" id="tab-profile" aria-controls="pane-profile" aria-selected="true">Chân dung</button>
-            <button type="button" role="tab" id="tab-relation" aria-controls="pane-relation" aria-selected="false">Quan hệ 2 node</button>
-            <button type="button" role="tab" id="tab-special" aria-controls="pane-special" aria-selected="false">Đặc biệt</button>
-          </div>
-          <button id="close-inspector" class="icon-button close-button" type="button" aria-label="Đóng chi tiết">×</button></div>
-        <section id="pane-profile" role="tabpanel" aria-labelledby="tab-profile">
-          <div id="inspector" class="inspector-content"><p class="muted">Chọn một node hoặc cạnh để xem quan hệ và câu bằng chứng từ bài báo.</p></div>
-          <div id="relation-list" class="relation-list"></div>
-        </section>
-        <section id="pane-relation" role="tabpanel" aria-labelledby="tab-relation" hidden>
-          <p class="pane-intro">Tìm các con đường ngắn nhất nối hai thực thể, đi qua những ai và bằng quan hệ gì.</p>
-          <div class="pair">
-            <div class="field search-field"><label for="rel-a">Từ</label>
-              <input id="rel-a" autocomplete="off" placeholder="Người, doanh nghiệp, cơ quan…"><div id="rel-a-results" class="suggestions"></div></div>
-            <button id="rel-swap" type="button" class="icon-button swap-button" aria-label="Đổi chiều hai node" title="Đổi chiều">⇅</button>
-            <div class="field search-field"><label for="rel-b">Đến</label>
-              <input id="rel-b" autocomplete="off" placeholder="Người, doanh nghiệp, cơ quan…"><div id="rel-b-results" class="suggestions"></div></div>
-          </div>
-          <details id="rel-filters" class="rel-options" open>
-            <summary>Bộ lọc đường đi <span id="rel-filter-summary" class="filter-summary"></span></summary>
-            <p class="field-label">Chỉ đi qua quan hệ</p>
-            <div id="rel-groups" class="chips">
-              <button type="button" data-group="leadership" aria-pressed="false">Lãnh đạo</button>
-              <button type="button" data-group="ownership" aria-pressed="false">Sở hữu</button>
-              <button type="button" data-group="finance" aria-pressed="false">Tín dụng · trái phiếu</button>
-              <button type="button" data-group="partnership" aria-pressed="false">Hợp tác · liên doanh</button>
-              <button type="button" data-group="legal" aria-pressed="false">Xử phạt · khởi tố</button>
-            </div>
-            <p class="help">Không chọn nhóm nào nghĩa là đi qua mọi loại quan hệ.</p>
-            <label class="toggle"><input id="rel-no-authority" type="checkbox" checked> Không đi qua cơ quan nhà nước</label>
-            <label class="toggle"><input id="rel-current" type="checkbox"> Chỉ quan hệ đang hiệu lực</label>
-            <label class="toggle"><input id="rel-strong" type="checkbox"> Chỉ cạnh được nhiều bài xác nhận hoặc sự kiện có cơ quan</label>
-            <div class="limit-grid">
-              <div class="field"><label for="rel-hops">Tối đa số bước</label>
-                <select id="rel-hops"><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option></select></div>
-              <div class="field"><label for="rel-k">Số đường</label>
-                <select id="rel-k"><option>3</option><option selected>5</option><option>10</option></select></div>
-            </div>
-          </details>
-          <button id="rel-find" type="button" class="primary wide" disabled>Tìm đường liên hệ</button>
-          <div id="rel-result" class="rel-result" aria-live="polite"></div>
-        </section>
-        <section id="pane-special" role="tabpanel" aria-labelledby="tab-special" hidden>
-          <p class="pane-intro">Những quan hệ khác thường mà cấu trúc mạng làm lộ ra: nằm ngoài một nhóm doanh nghiệp quen thuộc,
-            hiếm, hoặc gắn hai bên theo nhiều cách. Quan hệ trong cùng tập đoàn, cùng thương hiệu không được tính.</p>
-          <div id="special-kinds" class="chips kind-chips" role="group" aria-label="Loại quan hệ đặc biệt">
-            <button type="button" data-kind="bridge" aria-pressed="true">Cầu nối <span class="count"></span></button>
-            <button type="button" data-kind="interlock" aria-pressed="false">Người kết nối <span class="count"></span></button>
-            <button type="button" data-kind="multiplex" aria-pressed="false">Nhiều mặt <span class="count"></span></button>
-            <button type="button" data-kind="cycle" aria-pressed="false">Sở hữu vòng <span class="count"></span></button>
-          </div>
-          <p id="special-help" class="help"></p>
-          <label class="toggle"><input id="special-llm" type="checkbox"> Gồm cả cạnh chỉ do LLM trích từ một câu (kém chắc hơn)</label>
-          <div id="special-result" class="rel-result" aria-live="polite"></div>
-        </section>
-      </aside>
-    </div>
-  </main>
-  <footer>VCKG · Mạng quan hệ doanh nghiệp, ngân hàng và lãnh đạo Việt Nam dựng từ báo CafeF và Vietstock</footer>
+  </footer>
+  <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
   <script src="/app.js" defer></script>
 </body>
 </html>

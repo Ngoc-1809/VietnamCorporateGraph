@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VCKG – trang thử trợ lý</title>
+<style>
+  :root { color-scheme: light dark; --line: #8884; --muted: #888; --accent: #2a6fdb; }
+  body { font: 15px/1.5 system-ui, "Segoe UI", sans-serif; margin: 0; display: grid; grid-template-columns: 1fr 340px; height: 100vh; }
+  main { display: flex; flex-direction: column; min-width: 0; }
+  header { padding: 10px 16px; border-bottom: 1px solid var(--line); display: flex; gap: 12px; align-items: center; }
+  header small { color: var(--muted); }
+  #log { flex: 1; overflow: auto; padding: 16px; }
+  .msg { max-width: 760px; margin: 0 0 14px; white-space: pre-wrap; }
+  .user { margin-left: auto; background: #2a6fdb22; padding: 8px 12px; border-radius: 10px; width: fit-content; }
+  .bot { border-left: 3px solid var(--accent); padding-left: 12px; }
+  .meta { color: var(--muted); font-size: 12px; margin-top: 4px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .chips button { font: inherit; font-size: 13px; border: 1px solid var(--line); background: none; border-radius: 14px; padding: 2px 10px; cursor: pointer; }
+  form { display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
+  input { flex: 1; font: inherit; padding: 8px 10px; }
+  aside { border-left: 1px solid var(--line); overflow: auto; padding: 12px; font-size: 13px; }
+  aside ol { padding-left: 20px; }
+  aside li { margin-bottom: 8px; }
+  aside a { color: var(--accent); }
+  pre { white-space: pre-wrap; font-size: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <header><strong>Trợ lý đồ thị doanh nghiệp</strong><small>trang thử API /api/chat – chưa phải giao diện cuối</small>
+    <button id="reset" style="margin-left:auto">Phiên mới</button></header>
+  <div id="log"></div>
+  <form id="f"><input id="q" autocomplete="off" placeholder="Ví dụ: Phạm Nhật Vượng là ai?" maxlength="2000"><button>Gửi</button></form>
+</main>
+<aside><h3>Nguồn</h3><ol id="src"></ol><h3>Chi tiết lượt</h3><pre id="dbg"></pre></aside>
+<script>
+const log = document.getElementById("log"), q = document.getElementById("q");
+let session = sessionStorage.getItem("vckg-chat") || null;
+
+function add(cls, text) {
+  const div = document.createElement("div");
+  div.className = "msg " + cls;
+  div.textContent = text;
+  log.appendChild(div);
+  log.scrollTop = log.scrollHeight;
+  return div;
+}
+
+function showSources(sources) {
+  const ol = document.getElementById("src");
+  ol.replaceChildren();
+  for (const s of sources || []) {
+    const li = document.createElement("li");
+    li.value = s.number;
+    li.textContent = `${s.subject} – ${s.predicate} – ${s.object} `;
+    for (const ev of s.evidence || []) {
+      const a = document.createElement("a");
+      a.href = ev.source_url; a.target = "_blank"; a.rel = "noopener noreferrer";
+      a.textContent = `[${ev.publisher || "báo"} ${ev.published_at || ""}]`;
+      li.append(a, " ");
+    }
+    ol.appendChild(li);
+  }
+}
+
+async function send(text) {
+  add("user", text);
+  const bot = add("bot", "…");
+  let answer = "";
+  const res = await fetch("/api/chat/stream", {method: "POST", headers: {"Content-Type": "application/json"},
+                                              body: JSON.stringify({message: text, session_id: session})});
+  if (!res.ok) { bot.textContent = "Lỗi " + res.status; return; }
+  const reader = res.body.getReader(), dec = new TextDecoder();
+  let buf = "";
+  for (;;) {
+    const {done, value} = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, {stream: true});
+    let cut;
+    while ((cut = buf.indexOf("\n\n")) >= 0) {
+      const block = buf.slice(0, cut); buf = buf.slice(cut + 2);
+      const event = (block.match(/^event: (.*)$/m) || [])[1];
+      const data = JSON.parse((block.match(/^data: (.*)$/m) || [, "{}"])[1]);
+      if (event === "meta") { session = data.session_id; sessionStorage.setItem("vckg-chat", session); }
+      if (event === "delta") { answer += data.text; bot.textContent = answer; }
+      if (event === "final") {
+        bot.textContent = data.answer;
+        const meta = document.createElement("div");
+        meta.className = "meta";
+        meta.textContent = `${data.kind}${data.model_used ? " · mô hình" : " · mẫu dựng sẵn"}${data.cached ? " · cache" : ""} · ${data.elapsed_ms} ms`;
+        bot.appendChild(meta);
+        if (data.suggestions?.length || data.clarify?.length) {
+          const chips = document.createElement("div");
+          chips.className = "chips";
+          const items = data.clarify?.length ? data.clarify.map((c, i) => [String(i + 1) + ". " + c.name, c.name]) :
+            data.suggestions.map(s => [s, s]);
+          for (const [label, ask] of items) {
+            const b = document.createElement("button");
+            b.type = "button"; b.textContent = label; b.onclick = () => send(ask);
+            chips.appendChild(b);
+          }
+          bot.appendChild(chips);
+        }
+        showSources(data.sources);
+        document.getElementById("dbg").textContent = JSON.stringify(
+          {kind: data.kind, entities: (data.entities || []).map(e => e.name), predicates: data.predicates,
+           status: data.status_filter, carried: data.carried, notes: data.notes, checks: data.checks}, null, 1);
+      }
+    }
+  }
+}
+
+document.getElementById("f").onsubmit = e => {
+  e.preventDefault();
+  const text = q.value.trim();
+  if (text) { q.value = ""; send(text); }
+};
+document.getElementById("reset").onclick = async () => {
+  if (session) await fetch("/api/chat/" + session, {method: "DELETE"});
+  session = null; sessionStorage.removeItem("vckg-chat"); log.replaceChildren(); showSources([]);
+};
+</script>
+</body>
+</html>

@@ -16,7 +16,7 @@ from vckg.kg.schema import OUT
 
 GRAPH_DB = "derived/unified.sqlite"
 REQUIRED = (GRAPH_DB, "derived/unified_metrics.json")
-OPTIONAL = ("derived/network_stats.json", "build.json")
+OPTIONAL = ("derived/network_stats.json", "build.json", "derived/rag_cache.sqlite")  # rag_cache: answers kept for the demo
 MANIFEST_VERSION = 3
 
 

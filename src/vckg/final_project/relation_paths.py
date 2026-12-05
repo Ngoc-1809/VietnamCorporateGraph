@@ -44,8 +44,9 @@ class SnapshotGraph:
                 "SELECT node_id,name,entity_type,identity_status,degree,pagerank,community,core_number FROM nodes")}
             columns = {r[1] for r in db.execute("PRAGMA table_info(edges)")}
             tier = "support_tier" if "support_tier" in columns else "NULL AS support_tier"
+            successor = "superseded_by" if "superseded_by" in columns else "NULL AS superseded_by"
             self.edges = {r["edge_uid"]: {**dict(r), "strength": edge_strength(dict(r))} for r in db.execute(
-                f"SELECT edge_uid,subject_id,predicate,object_id,factual_status,{tier},evidence_count,article_count "
+                f"SELECT edge_uid,subject_id,predicate,object_id,factual_status,{tier},{successor},evidence_count,article_count "
                 "FROM edges WHERE subject_id != object_id")}
         self.pairs: dict[frozenset, list[str]] = defaultdict(list)
         for uid, e in self.edges.items():

@@ -6,48 +6,50 @@ trạng thái sự kiện. Không tạo cạnh từ đồng xuất hiện, từ 
 
 Đề tài 17 — nhóm 2. Báo cáo nộp: [`reports/final/`](reports/final/).
 
-## Kết quả (01/12/2026)
+## Kết quả (02/12/2026)
 
 Thu thập và xử lý NLP **51.500 bài báo** (CafeF 33.478, Vietstock 18.022; 51.480 bài xử lý thành công).
 
 ### Bản đồ thị chính — 10k
 
-Snapshot `20261201-kg-full-v24`. File đồ thị (CSV + GraphML, không kèm câu trích báo):
+Snapshot `20261203-kg-full-v26`. File đồ thị (CSV + GraphML, không kèm câu trích báo):
 [`exports/vckg-graph-10k/`](exports/vckg-graph-10k/).
 
 | Chỉ số | Giá trị |
 |---|---:|
-| Node thực thể | **9.994** — người 4.804, tổ chức 4.719, lô trái phiếu 213, ngân hàng 145, cơ quan 113 |
-| Cạnh (bộ ba chủ thể–quan hệ–đối tượng duy nhất) | **10.505** |
+| Node thực thể | **9.987** — người 4.800, tổ chức 4.717, lô trái phiếu 212, ngân hàng 145, cơ quan 113 |
+| Cạnh (bộ ba chủ thể–quan hệ–đối tượng duy nhất) | **10.481** |
 | Loại quan hệ | **13** |
-| Câu bằng chứng | 21.414, từ 11.286 bài báo |
-| Thành phần liên thông | 1.709; lớn nhất 5.557 node (56%) |
+| Câu bằng chứng | 21.372, từ 11.272 bài báo |
+| Thành phần liên thông | 1.711; lớn nhất 5.535 node (55%) |
 | Cộng đồng Louvain | 1.769 |
-| Đường đi ngắn nhất trung bình (thành phần lớn nhất, tính chính xác) | **5,76** (đồ thị ngẫu nhiên G(n,m) cùng kích thước: 9,49) |
+| Đường đi ngắn nhất trung bình (thành phần lớn nhất, tính chính xác) | **5,77** (đồ thị ngẫu nhiên G(n,m) cùng kích thước: 9,51) |
 | Đường kính thành phần lớn nhất | 17 |
 | Hệ số phân cụm (thành phần lớn nhất) | 0,055 (đồ thị ngẫu nhiên, giá trị kỳ vọng 2m/n(n−1): 0,00043) |
 | Hệ số thế giới nhỏ σ = (C/C_rand)/(L/L_rand) | ≈ 209 |
 | k-core lớn nhất (hạt nhân) | 4 — 7 node |
 
-Quan hệ: `OWNS_SHARES_IN` 2.944, `CEO_OF` 1.922, `CHAIR_OF` 1.640, `BOARD_MEMBER_OF` 911, `SANCTIONED_BY` 879,
-`PROSECUTED_BY` 510, `PARTNERS_WITH` 455, `FOUNDED` 316, `SUBSIDIARY_OF` 314, `ACQUIRED` 273, `ISSUED_BOND` 213,
-`JOINT_VENTURE_WITH` 96, `LENDS_TO` 32. Trạng thái: FACT 8.954, HISTORICAL 671, PLANNED 409, ENDED 405, ALLEGED 66.
+Quan hệ: `OWNS_SHARES_IN` 2.943, `CEO_OF` 1.920, `CHAIR_OF` 1.637, `BOARD_MEMBER_OF` 906, `SANCTIONED_BY` 879,
+`PROSECUTED_BY` 510, `PARTNERS_WITH` 443, `FOUNDED` 316, `SUBSIDIARY_OF` 314, `ACQUIRED` 273, `ISSUED_BOND` 212,
+`JOINT_VENTURE_WITH` 96, `LENDS_TO` 32. Trạng thái: FACT 8.849, HISTORICAL 669, ENDED 489, PLANNED 408, ALLEGED 66.
+Chủ tịch/tổng giám đốc mà bài báo sau đưa tin đã bầu/bổ nhiệm người khác được ghi ENDED, kèm cạnh của người kế nhiệm
+(`edges.superseded_by`, bước `succession` của bản dựng).
 
-Theo mức xác nhận (`support_tier`): A — bộ ba có ở ≥ 2 bài hoặc được cả luật lẫn LLM trích: 4.186; B — sự kiện xử phạt/khởi
-tố có cơ quan cụ thể: 1.137; B — mẫu luật cấu trúc, một câu: 1.951; C — chỉ LLM, một câu: 3.231.
+Theo mức xác nhận (`support_tier`): A — bộ ba có ở ≥ 2 bài hoặc được cả luật lẫn LLM trích: 4.184; B — sự kiện xử phạt/khởi
+tố có cơ quan cụ thể: 1.137; B — mẫu luật cấu trúc, một câu: 1.942; C — chỉ LLM, một câu: 3.218.
 
 Đường đi ngắn hơn và phân cụm cao hơn hẳn đồ thị ngẫu nhiên (σ ≫ 1) cho thấy tính chất thế giới nhỏ trong thành phần lớn
 nhất. C_rand lấy giá trị kỳ vọng vì với bậc trung bình ≈ 2,4 một đồ thị ngẫu nhiên chỉ có vài tam giác, hệ số phân cụm đo trên
 vài mẫu dao động tới mười lần giữa các lần sinh. Chi tiết (top PageRank, cộng đồng lớn nhất, thành viên hạt nhân): `exports/vckg-graph-10k/network_stats.json`;
 tính lại bằng `uv run python -m vckg.kg.stats`. Các chỉ số này cũng được tính lại ngay trong Neo4j (Graph Data Science) và
 khớp với bản dựng (xem mục Neo4j).
-74% node chỉ có một cạnh: phần lớn công ty và người chỉ xuất hiện một lần trên báo, còn mạng sở hữu có dạng cây; 449 người giữ
+74% node chỉ có một cạnh: phần lớn công ty và người chỉ xuất hiện một lần trên báo, còn mạng sở hữu có dạng cây; 447 người giữ
 vai trò ở ≥ 2 tổ chức là các cầu nối chính giữa các cụm doanh nghiệp.
 
 ### Bản lõi — 5k
 
-Snapshot `20261201-kg-core-v24`: chỉ giữ cạnh tầng A và tầng B sự kiện. **4.875 node, 5.304 cạnh, 13 loại quan hệ**,
-15.678 câu bằng chứng từ 8.674 bài; 639 thành phần liên thông, lớn nhất 3.162 node (đường đi ngắn nhất trung bình 5,43 so
+Snapshot `20261202-kg-core-v25`: chỉ giữ cạnh tầng A và tầng B sự kiện. **4.875 node, 5.304 cạnh, 13 loại quan hệ**,
+15.661 câu bằng chứng từ 8.669 bài; 639 thành phần liên thông, lớn nhất 3.162 node (đường đi ngắn nhất trung bình 5,43 so
 với 9,15 ở đồ thị ngẫu nhiên, σ ≈ 113). Dùng khi cần tập cạnh được xác nhận chặt hơn, ví dụ cho hỏi đáp có trích dẫn.
 
 ## Pipeline
@@ -66,7 +68,8 @@ với 9,15 ở đồ thị ngẫu nhiên, σ ≈ 113). Dùng khi cần tập c�
               precision  luật theo cạnh: tên tổ chức chung chung, cơ quan địa phương thiếu địa danh, lô trái phiếu
                          ghi mệnh giá một tờ, tên người viết tắt; cạnh chỉ có LLM thiếu đầu mút trong câu hoặc là "mua lại"
               merge      gộp hiển thị: bí danh, mã CK/thương hiệu/tên pháp lý, cách viết địa danh của cơ quan,
-                         người cùng họ tên (giữ dấu) ở cùng công ty
+                         người cùng họ tên (giữ dấu) ở cùng công ty; sau khi gộp, cạnh nào sai loại chủ thể/đối
+                         tượng so với config/relations.yaml bị bỏ (có log)
               analyse    PageRank, Louvain, k-core, thế giới nhỏ
 5. Sử dụng    final_project/app (FastAPI + Sigma.js: chân dung node, quan hệ 2 node, cộng đồng, GraphRAG có trích dẫn)
               final_project/edge_eval (lấy mẫu kiểm tra phân tầng, chấm điểm)
@@ -90,15 +93,15 @@ Dữ liệu đồ thị (có trích đoạn báo) không nằm trên GitHub mà 
 
 | Bản | File | Dung lượng | SHA-256 |
 |---|---|---:|---|
-| 10k (chính) | `vckg-demo-20261201-kg-full-v24.zip` | ≈ 21 MB | `9dfac568c9d28339b351822c59a4907b144e8e556427393ebac3c14ad7f49672` |
-| Lõi 5k | `vckg-demo-20261201-kg-core-v24.zip` | ≈ 22 MB | `dcb05bed6ff8f99402737f78df368c94a9fa8a67055eccf59192050b21c98fec` |
+| 10k (chính) | `vckg-demo-20261203-kg-full-v26.zip` | ≈ 21 MB | `462c27c8bb1aa70dd2fc956ce93a5ba5335bd62ec4edf41c006c3ec0a799502b` |
+| Lõi 5k | `vckg-demo-20261202-kg-core-v25.zip` | ≈ 22 MB | `e1a852327e1e8caa3dc436c4fef9dc93db44c2ec2b938e5e979446eb0889acae` |
 
 Cần Windows PowerShell, Git, Python 3.11 (`py -3.11`) và Internet để cài vài thư viện.
 
 ```powershell
 git clone https://github.com/Ngoc-1809/VietnamCorporateGraph.git
 cd .\VietnamCorporateGraph
-.\scripts\install-shared-demo.ps1 -Archive "D:\Downloads\vckg-demo-20261201-kg-full-v24.zip"
+.\scripts\install-shared-demo.ps1 -Archive "D:\Downloads\vckg-demo-20261203-kg-full-v26.zip"
 .\scripts\start-shared-demo.ps1        # http://127.0.0.1:8765/  (-Port 8766 nếu cổng bận)
 ```
 
@@ -107,34 +110,31 @@ giải nén. `http://127.0.0.1:8765/api/health` phải trả `ok: true`. Nếu P
 `Set-ExecutionPolicy -Scope Process Bypass`. Không có Ollama thì phần trả lời đường đi vẫn có đồ thị và dẫn chứng, chỉ
 không có câu diễn đạt do Qwen sinh.
 
-**Quan hệ 2 node** (nút "Tìm quan hệ 2 node" hoặc từ chân dung một node): chọn hai thực thể, ứng dụng tìm tối đa 10 đường
-ngắn nhất (tối đa 6 bước) và cho biết mỗi đường đi qua những ai, bằng quan hệ gì, chiều nào, bao nhiêu bài báo. Có thể chỉ
-đi qua một nhóm quan hệ (lãnh đạo, sở hữu, tín dụng, hợp tác, xử phạt), bỏ qua cơ quan nhà nước (tránh nối hai công ty chỉ
-vì cùng bị một cơ quan xử phạt), chỉ lấy quan hệ đang hiệu lực hoặc cạnh được xác nhận chắc. Mỗi đường có độ mạnh (từ số bài
-báo, mức xác nhận và trạng thái của từng cạnh); kèm **node trung gian then chốt** (tỉ lệ đường ngắn nhất đi qua), **điểm
-chung trực tiếp** của hai node và đối chiếu số bước ngắn nhất bằng Cypher `allShortestPaths` trên Neo4j. Đường được chọn tô
-màu trên đồ thị; nút "Giải thích đường này" nhờ Qwen 3.5 9B tóm tắt đường đi, chỉ dựa vào câu bằng chứng của các cạnh trên
-đường. API: `GET /api/relation`, `POST /api/relation/explain`; liên kết chia sẻ dạng `/?view=relation&a=<node_id>&b=<node_id>`.
+Trang web gồm năm phần (điều hướng bằng `#/…`, ví dụ `/#/e/org:vingroup`):
 
-**Quan hệ đặc biệt** (tab "Đặc biệt"): những quan hệ khác thường mà cấu trúc mạng làm lộ ra, thay vì các quan hệ hiển
-nhiên trong cùng một tập đoàn. Phân tích chạy trên mạng doanh nghiệp (người, công ty, ngân hàng; bỏ cơ quan nhà nước, trái
-phiếu và cạnh xử phạt/khởi tố), chia thành các cụm bằng Louvain; quan hệ trong cùng cụm hoặc giữa hai tên cùng thương hiệu
-(Masan Group / Masan Consumer) không được tính. Bốn loại:
+- **Trang chủ**: ô tìm theo tên hoặc mã cổ phiếu, dải sự kiện mới (theo ngày bài báo), sơ đồ cơ cấu mẫu, danh bạ theo
+  lĩnh vực (ngân hàng, chứng khoán, tập đoàn, doanh nhân, cơ quan quản lý) và ô tra quan hệ hai bên.
+- **Hồ sơ** doanh nghiệp, ngân hàng, cơ quan hoặc cá nhân (`#/e/<node_id>`): sơ đồ cơ cấu (cổ đông và công ty mẹ ở trên,
+  công ty con ở dưới, lãnh đạo bên trái, đối tác, giao dịch và pháp lý bên phải; nét đứt là quan hệ đã kết thúc), tóm tắt
+  bằng lời, bảng theo nhóm quan hệ với trạng thái (đương nhiệm, đã thôi kèm người được bầu thay, dự kiến), dòng thời gian
+  và câu trích dẫn kèm nguồn, ngày bài và liên kết bài gốc. Bấm một bên trên sơ đồ để xem bằng chứng, bấm đúp để chuyển
+  sang hồ sơ của bên đó (các bên chung giữ nguyên và trượt về chỗ mới). Dữ liệu sai lệch, ví dụ hai chủ tịch cùng
+  "đương nhiệm", được hiện đúng như trong đồ thị.
+- **Tra quan hệ** (`#/quan-he?a=<node_id>&b=<node_id>`): các chuỗi quan hệ ngắn nhất (tối đa 5 bước) giữa hai bên, vẽ
+  từng bước kèm câu bằng chứng; trung gian hay gặp và bên liên hệ trực tiếp với cả hai; tùy chọn bỏ qua cơ quan nhà nước
+  (tránh nối hai công ty chỉ vì cùng bị một cơ quan xử phạt) và chỉ lấy quan hệ hiện hành.
+- **Toàn cảnh mạng** (`#/mang`): chỉ số mạng giải thích bằng lời (khoảng cách trung bình so với mạng ngẫu nhiên, mức tụ
+  cụm, độ liên thông), số quan hệ theo loại, các cộng đồng (bấm để xem bên trong bằng WebGL, bố cục tính trước nên lần nào
+  cũng giống nhau) và **quan hệ đáng chú ý**: cầu nối giữa hai cụm, người giữ ghế ở các cụm không liên hệ, hai tổ chức gắn
+  với nhau nhiều mặt, sở hữu vòng (`GET /api/special?kind=bridge|interlock|multiplex|cycle`).
+- **Trợ lý** (`#/tro-ly`): chatbot hỏi đáp trên đồ thị (mô tả ở `docs/chatbot-plan.md`), trả lời dần từng chữ, mỗi ý đánh
+  số nguồn; cột bên phải hiện thẻ nguồn và sơ đồ nhỏ của các quan hệ được dẫn, rê chuột lên số để tô sáng. Khi tên trùng
+  nhiều người, các lựa chọn hiện thành nút. Hội thoại được lưu trong trình duyệt. Trang thử nghiệm thô vẫn ở `/chat-test`.
 
-- **Cầu nối**: cạnh nối hai cụm khác nhau mà hai đầu không có đối tác chung; xếp theo mức hiếm của liên kết giữa hai cụm và
-  khoảng cách giữa hai đầu nếu bỏ cạnh đó (cầu nối cục bộ theo Granovetter, lỗ hổng cấu trúc theo Burt).
-- **Người kết nối**: một người ngồi ghế ở các tổ chức thuộc cụm khác nhau, vốn không liên hệ (hoặc rất xa) nếu không có
-  người đó.
-- **Nhiều mặt**: hai tổ chức vừa sở hữu, vừa tín dụng, vừa hợp tác với nhau.
-- **Sở hữu vòng**: A sở hữu B, B (qua C, D) sở hữu lại A; vòng hai bên chỉ tính khi cả hai chiều đều là sở hữu cổ phần
-  hoặc mua lại.
-
-Mặc định chỉ dùng cạnh xác nhận chéo hoặc trích bằng luật/sự kiện, vì cạnh bất thường cũng là loại dễ trích sai nhất; cạnh
-chỉ do LLM trích là tùy chọn. Mỗi kết quả có lý do, câu bằng chứng, đồ thị nhỏ minh họa và nút tìm đường giữa hai đầu.
-API: `GET /api/special?kind=bridge|interlock|multiplex|cycle&include_llm=false`; liên kết dạng `/?view=special&kind=bridge`.
-
-Các chế độ khác: **Tổng quan** theo cộng đồng, **Toàn mạng**, **Cộng đồng**, **Quanh node**; lọc theo loại thực thể/quan hệ,
-bậc và độ sâu; click node/cạnh để xem URL và câu bằng chứng. Mã giao diện ở `frontend/main.js`, bản build sẵn ở
+Không có Ollama thì trợ lý trả lời theo mẫu từ dữ kiện của đồ thị. Liên kết chia sẻ dạng cũ (`/?view=relation&a=…&b=…`,
+`/?view=ask&q=…`, `/?view=special&kind=…`) tự chuyển sang trang tương ứng. API của trang web nằm ở `/api/site/*`
+(`home`, `search`, `entity/<node_id>`, `edges`, `network`); các API cũ (`/api/relation`, `/api/graph/*`, `/api/ask`,
+`/api/summary`) vẫn giữ. Mã giao diện ở `frontend/` (`main.js` và `src/`), bản build sẵn ở
 `src/vckg/final_project/static/app.js` (build lại: `npm ci --prefix frontend` rồi `npm run build --prefix frontend`).
 
 ## Chạy trên máy xử lý dữ liệu
@@ -163,7 +163,7 @@ uv run ruff check
 
 ```powershell
 .\scripts\start-neo4j.ps1
-uv run python -m vckg.final_project.neo4j_sync          # nạp snapshot trong ACTIVE.txt (9.994 node, 10.505 quan hệ)
+uv run python -m vckg.final_project.neo4j_sync          # nạp snapshot trong ACTIVE.txt (9.987 node, 10.481 quan hệ)
 uv run python -m vckg.final_project.neo4j_sync --gds    # nạp rồi chạy thuật toán ngay trong Neo4j
 ```
 
@@ -172,7 +172,7 @@ Thuật toán mạng chạy trực tiếp trong Neo4j bằng Graph Data Science 
 `gds_pagerank`, `gds_component`, `gds_community`, `gds_core`, `gds_betweenness`. Lệnh `--gds` đồng thời đối chiếu với kết
 quả NetworkX của bản dựng và ghi `derived/neo4j_gds.json`: PageRank tương quan hạng Spearman ≈ 1,0, thành phần liên thông và
 k-core trùng hoàn toàn, Louvain ra số cộng đồng gần bằng (Louvain phụ thuộc thứ tự duyệt nên hai cài đặt không bao giờ trùng
-hẳn; chỉ số ARI khoảng 0,86). Nạp lại cùng một snapshot sẽ thay thế bản đã nạp trước đó.
+hẳn; chỉ số ARI khoảng 0,84). Nạp lại cùng một snapshot sẽ thay thế bản đã nạp trước đó.
 
 Truy vấn mẫu (thống kê quan hệ, top PageRank, hạt nhân k-core, cộng đồng, chân dung node, đường đi multi-hop, người giữ
 nhiều ghế, cơ quan xử phạt; các bước GDS viết bằng Cypher, kể cả đường ngắn nhất có trọng số Dijkstra):
@@ -204,7 +204,7 @@ uv run python -m vckg.final_project.edge_eval score data\evaluation\<tên> --lab
 ```text
 config/        relations.yaml (mẫu quan hệ, chính sách trạng thái/endpoint), crawl_compliance.yaml, identity_aliases.yaml
 docs/          hướng dẫn chấm cạnh, truy vấn Cypher mẫu (neo4j_queries.cypher)
-frontend/      mã nguồn giao diện đồ thị (Sigma.js)
+frontend/      mã nguồn giao diện web (trang chủ, hồ sơ, tra quan hệ, toàn cảnh mạng, trợ lý)
 scripts/       PowerShell: môi trường, campaign, dựng đồ thị, demo, Neo4j
 src/vckg/
   campaign/            discover, acquire, process, supervisor, queue

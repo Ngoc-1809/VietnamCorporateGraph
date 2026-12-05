@@ -1,6 +1,7 @@
 """Local node-profile application with bounded graph retrieval and cited Qwen answers."""
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -8,7 +9,8 @@ import re
 import sqlite3
 from collections import deque
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -18,11 +20,14 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from vckg.chat import api as chat_api
+from vckg.final_project import graph_rag as rag
+from vckg.final_project import site_api
 from vckg.final_project.graph_view import communities as graph_communities
 from vckg.final_project.graph_view import options as graph_options
 from vckg.final_project.graph_view import overview as graph_overview
 from vckg.final_project.graph_view import subgraph as graph_subgraph
-from vckg.final_project.relation_paths import find_relation, neo4j_check, snapshot_graph
+from vckg.final_project.relation_paths import SnapshotGraph, find_relation, neo4j_check, snapshot_graph
 from vckg.final_project.special_relations import KINDS as SPECIAL_KINDS
 from vckg.final_project.special_relations import special_relations
 from vckg.kg.schema import OUT, derived_dir
@@ -142,17 +147,18 @@ def _path(connection: sqlite3.Connection, start: str, target: str, mode: Mode = 
 
 
 class AskRequest(BaseModel):
-    start_id: str
-    target_id: str
-    mode: Mode = "unified"
-    question: str = Field(min_length=5, max_length=600)
+    question: str = Field(min_length=3, max_length=600)
 
 
-app = FastAPI(title="VCKG · Chân dung node", docs_url="/api/docs")
+class SummaryRequest(BaseModel):
+    node_id: str = Field(min_length=1, max_length=300)
+
+
+app = FastAPI(title="VCKG · Bản đồ doanh nghiệp Việt Nam", docs_url="/api/docs")
 app.mount("/fonts", StaticFiles(directory=STATIC / "fonts"), name="fonts")
 
 
-def _qwen(prompt: str, source_count: int) -> str | None:
+def _qwen(prompt: str, source_count: int, max_tokens: int = 400, check: bool = True) -> str | None:
     """Ask the local Qwen 3.5 9B for a cited answer; None when Ollama is off or the answer cites unknown sources."""
     if os.environ.get("VCKG_DISABLE_OLLAMA") == "1":
         return None
@@ -160,12 +166,12 @@ def _qwen(prompt: str, source_count: int) -> str | None:
         response = httpx.post(os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434") + "/api/chat",
                               json={"model": "qwen3.5:9b", "stream": False, "think": False,
                                     "messages": [{"role": "user", "content": prompt}],
-                                    "options": {"temperature": 0, "num_predict": 400}}, timeout=90)
+                                    "options": {"temperature": 0, "num_predict": max_tokens}}, timeout=120)
         response.raise_for_status()
         answer = response.json()["message"]["content"].strip()
     except (httpx.HTTPError, KeyError, ValueError):
         return None
-    return answer if _cites_retrieved_sources(answer, source_count) else None
+    return answer if not check or _cites_retrieved_sources(answer, source_count) else None
 
 
 def _first_source(connection: sqlite3.Connection, edge_uid: str) -> dict:
@@ -256,19 +262,22 @@ def explain_relation(request: ExplainRequest):
             "model_used": bool(answer), "sources": sources}
 
 
+NO_CACHE = {"Cache-Control": "no-cache"}   # revalidate (ETag) so a rebuilt page is picked up at once
+
+
 @app.get("/")
 def index():
-    return FileResponse(STATIC / "index.html")
+    return FileResponse(STATIC / "index.html", headers=NO_CACHE)
 
 
 @app.get("/style.css")
 def style():
-    return FileResponse(STATIC / "style.css", media_type="text/css")
+    return FileResponse(STATIC / "style.css", media_type="text/css", headers=NO_CACHE)
 
 
 @app.get("/app.js")
 def javascript():
-    return FileResponse(STATIC / "app.js", media_type="text/javascript")
+    return FileResponse(STATIC / "app.js", media_type="text/javascript", headers=NO_CACHE)
 
 
 @app.get("/api/health")
@@ -384,41 +393,92 @@ def path(start_id: str, target_id: str, mode: Mode = "unified"):
         return _path(connection, start_id, target_id, mode)
 
 
+def _graph() -> tuple[Path, SnapshotGraph]:
+    path = derived_dir(snapshot_dir()) / "unified.sqlite"
+    if not path.exists():
+        raise HTTPException(503, "Chưa có đồ thị; chạy python -m vckg.kg build --er <thư mục ER v2>.")
+    return path, snapshot_graph(path)
+
+
+def _rag_cache(key: str, value: dict | None = None) -> dict | None:
+    """Answers the model wrote and that passed the checks, kept next to the snapshot so a demo replays them fast."""
+    path = derived_dir(snapshot_dir()) / "rag_cache.sqlite"
+    try:
+        with closing(sqlite3.connect(path, timeout=5)) as cache:
+            cache.execute("CREATE TABLE IF NOT EXISTS answers(key TEXT PRIMARY KEY, prompt_version TEXT, "
+                          "created_at TEXT, response TEXT)")
+            if value is None:
+                row = cache.execute("SELECT response FROM answers WHERE key=?", (key,)).fetchone()
+                return json.loads(row[0]) if row else None
+            cache.execute("INSERT OR REPLACE INTO answers VALUES(?,?,?,?)", (key, rag.PROMPT_VERSION,
+                          datetime.now().isoformat(timespec="seconds"), json.dumps(value, ensure_ascii=False)))
+            cache.commit()
+    except (sqlite3.Error, OSError):
+        return None
+    return None
+
+
+def _cache_key(kind: str, payload: str) -> str:
+    snapshot = snapshot_dir().name.removeprefix("shared-")  # an installed demo copy answers from the same cache
+    return hashlib.sha256(f"{rag.PROMPT_VERSION}|{snapshot}|{kind}|{payload}".encode()).hexdigest()
+
+
+@app.post("/api/summary")
+def node_summary(request: SummaryRequest):
+    """Portrait of one node written from its best edges and its place in the network, with numbered sources."""
+    _, graph = _graph()
+    if request.node_id not in graph.nodes:
+        raise HTTPException(404, "Không tìm thấy node trong snapshot đã kiểm định")
+    key = _cache_key("summary", request.node_id)
+    if hit := _rag_cache(key):
+        return {**hit, "cached": True}
+    node = graph.nodes[request.node_id]
+    uids, hops, _ = rag.neighbourhood(graph, request.node_id)
+    position = rag.network_position(graph, request.node_id)
+    with db() as connection:
+        sources, lines = rag.facts(graph, uids, lambda uid: _evidence(connection, uid, limit=2, path_only=True), hops)
+    prompt = rag.summary_prompt(node, rag.network_text(node["name"], position), lines)
+    answer = rag.tidy(_qwen(prompt, len(sources), 450)) if sources else None
+    model_used = bool(answer) and rag.grounded(answer, len(sources), prompt)
+    result = {"node": {"node_id": request.node_id, "name": node["name"], "entity_type": node["entity_type"]},
+              "answer": answer if model_used else rag.plain_summary(node, position, sources),
+              "model_used": model_used, "network": position, "sources": sources,
+              "prompt_version": rag.PROMPT_VERSION, "cached": False}
+    if model_used:
+        _rag_cache(key, result)
+    return result
+
+
 @app.post("/api/ask")
 def ask(request: AskRequest):
-    with db(request.mode) as connection:
-        _node(connection, request.start_id)
-        _node(connection, request.target_id)
-        graph_path = _path(connection, request.start_id, request.target_id, request.mode)
-        if not graph_path["found"] or not graph_path["edges"]:
-            return {"answer": "Chưa tìm thấy đường liên hệ có bằng chứng trong tối đa 3 bước.", "path": graph_path,
-                    "sources": [], "model_used": False}
-        sources, facts = [], []
-        for index, edge in enumerate(graph_path["edges"], 1):
-            subject = next(n["name"] for n in graph_path["nodes"] if n["node_id"] == edge["subject_id"])
-            object_ = next(n["name"] for n in graph_path["nodes"] if n["node_id"] == edge["object_id"])
-            evidence = edge["evidence"][:2]
-            if not evidence:
-                continue
-            facts.append(f"[{index}] {subject} --{edge['predicate']}--> {object_}; trạng thái {edge['factual_status']}; "
-                         + " | ".join(item["evidence_text"][:650] for item in evidence))
-            sources.append({"number": index, "edge_uid": edge["edge_uid"], "subject": subject,
-                            "predicate": edge["predicate"], "object": object_, "evidence": evidence})
-        if not facts:
-            return {"answer": "Đường đi chưa có đoạn chứng cứ để trả lời.", "path": graph_path,
-                    "sources": [], "model_used": False}
-        start_name, target_name = graph_path["nodes"][0]["name"], graph_path["nodes"][-1]["name"]
-        prompt = (f"Cặp được hỏi là A = {start_name}; B = {target_name}. "
-                  f"Đường truy xuất giữa A và B có đúng {graph_path['hops']} cạnh. "
-                  "Trả lời bằng tiếng Việt, chỉ dựa vào các cạnh và trích dẫn báo dưới đây. "
-                  "Nói rõ đây là liên hệ trên đồ thị, không khẳng định quan hệ trực tiếp nếu nhiều bước. "
-                  "Nếu chỉ một bước, mô tả đúng chủ thể, loại quan hệ và đối tượng của cạnh đó; "
-                  "không tự thêm nút trung gian, đổi vai A/B hoặc sửa tên node được cung cấp. "
-                  "Gắn số nguồn [1], [2], [3] cho từng mệnh đề. Nếu chứng cứ không đủ, nói không đủ.\n"
-                  f"Câu hỏi: {request.question}\nDữ kiện:\n" + "\n".join(facts))
-        answer = _qwen(prompt, len(sources))
-        if answer:
-            return {"answer": answer, "path": graph_path, "sources": sources, "model_used": True}
-        route = " → ".join(n["name"] for n in graph_path["nodes"])
-        return {"answer": f"Đường liên hệ {graph_path['hops']} bước: {route}. Xem chứng cứ [1]–[{len(sources)}].",
-                "path": graph_path, "sources": sources, "model_used": False}
+    """Free question: entities by exact name/alias, relation types by keyword, then neighbourhood or paths as context."""
+    path, graph = _graph()
+    question = " ".join(request.question.split())
+    key = _cache_key("ask", rag.normalize(question))
+    if hit := _rag_cache(key):
+        return {**hit, "question": question, "cached": True}
+    retrieval = rag.retrieve(graph, rag.entity_index(path), question)
+    with db() as connection:
+        sources, lines = rag.facts(graph, retrieval.edge_uids,
+                                   lambda uid: _evidence(connection, uid, limit=2, path_only=True),
+                                   retrieval.hops if retrieval.kind == "node" else None)
+    prompt = rag.ask_prompt(question, retrieval, lines)
+    answer = rag.tidy(_qwen(prompt, len(sources), 400, check=False)) if sources else None
+    model_used = bool(answer) and rag.grounded(answer, len(sources), prompt, cite=retrieval.kind != "global")
+    result = {"question": question, "answer": answer if model_used else rag.plain_answer(retrieval, sources),
+              "model_used": model_used, "kind": retrieval.kind, "entities": retrieval.entities,
+              "predicates": retrieval.predicates, "note": retrieval.note, "sources": sources,
+              "paths": retrieval.paths,
+              "graph": rag.layout(graph, retrieval.edge_uids, [e["node_id"] for e in retrieval.entities],
+                                retrieval.paths),
+              "prompt_version": rag.PROMPT_VERSION, "cached": False}
+    if model_used:
+        _rag_cache(key, result)
+    return result
+
+
+chat_api.configure(_graph)
+site_api.configure(snapshot_dir)
+app.include_router(site_api.router)
+app.include_router(chat_api.router)
+app.include_router(chat_api.page)
