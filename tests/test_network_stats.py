@@ -50,3 +50,15 @@ def test_neo4j_unified_sync_dry_run_checks_predicates(tmp_path):
         db.execute("UPDATE edges SET predicate='KNOWS'")
     with pytest.raises(ValueError, match="Unexpected predicates"):
         sync_unified(snapshot, dry_run=True)
+
+
+def test_omega_separates_lattice_small_world_and_random_graphs():
+    from vckg.kg.stats import omega
+
+    small = omega(nx.connected_watts_strogatz_graph(120, 6, 0.1, seed=3), references=1, random_niter=2,
+                  lattice_niter=2, workers=2)
+    random_like = omega(nx.connected_watts_strogatz_graph(120, 6, 1.0, seed=3), references=1, random_niter=2,
+                        lattice_niter=2, workers=2)
+    assert -0.5 < small["omega"] < 0.5
+    assert random_like["omega"] > small["omega"]
+    assert small["lattice_clustering_used"] >= small["average_clustering"]

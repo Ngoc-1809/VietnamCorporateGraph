@@ -387,6 +387,8 @@ _NOT_OWNER_CONTEXT = re.compile(r"(?:\bcp|cổ phiếu|cổ phần|\bcủa|\bt�
 _OWN_NOUN = re.compile(r"(?:tỷ lệ|nâng|tăng|giảm|lượng|mức|quyền|hình thức|cơ cấu)\s*$", _I)
 _OWNER_GAP = re.compile(r"\s*(?:\([^()]{0,40}\)\s*)?(?:[,–-]\s*)?(?:(?:đơn vị|công ty|hiện|đang|chính|vẫn|cũng|trực tiếp|là|đã)\s+)*", _I)
 _OWN_VERB = re.compile(r"(?:đang\s+|hiện\s+)?(?:nắm giữ|sở hữu|nắm)\s", _I)
+_ROLE_HOLDER = re.compile(r"(?:ông|bà)\s+([A-ZÀ-Ỹ][^\s,;()]*(?:\s+[A-ZÀ-Ỹ][^\s,;()]*){1,4})\s*,\s*"
+                          r"((?:phó\s+)?(?:chủ tịch|tổng giám đốc|giám đốc|ceo|thành viên|ủy viên)[^,;()]{0,60})$", _I)
 _RESIGN_LETTER = re.compile(r"đơn (?:xin )?(?:từ nhiệm|thôi|nghỉ)|nhận được đơn|gửi đơn|nộp đơn|xin từ nhiệm", _I)
 _RESIGN_EFFECT = re.compile(r"chấp thuận|thông qua việc miễn nhiệm|đã miễn nhiệm|chính thức (?:rời|thôi)|có hiệu lực từ", _I)
 _EVENT_DONE = re.compile(r"bị (?:khởi tố|bắt|truy tố|tạm giam|xử phạt|phạt)|đã (?:khởi tố|bắt|truy tố|xử phạt|ra quyết định)|"
@@ -402,6 +404,33 @@ def _window(text: str, surface: str, left: int = 80, right: int = 140) -> str:
         return text
     i = hits[0]
     return text[max(0, i - left): i + len(surface) + right]
+
+
+ROLE_PREDICATES = ("CHAIR_OF", "CEO_OF", "BOARD_MEMBER_OF")
+
+
+def _same_person(a: str, b: str) -> bool:
+    """Loose name match: spelling variants, missing or swapped tokens of one person's name."""
+    a, b = fold(a), fold(b)
+    ta, tb = set(a.split()), set(b.split())
+    if not ta or not tb or ta <= tb or tb <= ta or a.replace(" ", "") == b.replace(" ", ""):
+        return True
+    if len(a) == len(b):
+        return sum(x != y for x, y in zip(a, b, strict=True)) <= 2
+    return False
+
+
+def role_of_other_person(text: str, subject: str, object_: str) -> bool:
+    """Every mention of the organisation is the title of another named person ('bà A, Phó Chủ tịch HĐQT Vingroup,
+    ông B, Chủ tịch HĐQT Hòa Phát' must not give B a role at Vingroup)."""
+    hits = _positions(text, object_) if object_ else []
+    if not hits or not subject:
+        return False
+    for i in hits:
+        holder = _ROLE_HOLDER.search(text[max(0, i - 120):i])
+        if holder is None or _same_person(holder.group(1), subject):
+            return False
+    return True
 
 
 def evidence_rule(predicate: str, text: str, subject: str, object_: str, subject_kind: str, object_kind: str,
@@ -434,6 +463,8 @@ def evidence_rule(predicate: str, text: str, subject: str, object_: str, subject
             return "RULE_NO_CHAIR_CUE"
     if predicate == "BOARD_MEMBER_OF" and not _BOARD_CUE.search(window):
         return "RULE_BOARD_CUE_MISSING"
+    if predicate in ROLE_PREDICATES and subject_kind == "PERSON" and role_of_other_person(text, subject, object_):
+        return "RULE_ROLE_OF_OTHER_PERSON"
     if predicate == "OWNS_SHARES_IN" and subject and object_:
         spans = [(i, i + len(subject), "S") for i in _positions(text, subject)]
         spans += [(i, i + len(object_), "O") for i in _positions(text, object_)]

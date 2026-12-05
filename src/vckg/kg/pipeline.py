@@ -5,6 +5,7 @@
     gate       sentence-level quality rules, status and support tier                                 (kg.gate)
     precision  edge-level rules for single-sentence LLM edges and generic organisation names         (kg.precision)
     merge      display-level entity consolidation (aliases, legal names, people at the same company)   (kg.merge)
+    succession chair/CEO roles handed to a newer appointee are shown as ENDED                           (kg.succession)
     analyse    PageRank, Louvain, k-core, small-world statistics                                      (kg.stats)
 
 Every stage records what it kept, dropped or merged in its own log table of the same database, so the snapshot
@@ -19,7 +20,7 @@ from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 
-from vckg.kg import gate, merge, names, precision, stats
+from vckg.kg import gate, merge, names, precision, stats, succession
 from vckg.kg.assemble import PIPELINE, STAGING, assemble
 from vckg.kg.schema import OUT
 
@@ -57,6 +58,8 @@ def build(er_dir: Path, profile: str = "full", name: str | None = None, out_root
     done("precision", filtered["reasons"])
     merged = merge.apply(snapshot)
     done("merge", merged["merged_nodes_by_rule"])
+    ended = succession.apply(snapshot)
+    done("succession", {"ended": ended["ended"], "by_predicate": ended["by_predicate"]})
     network = stats.compute(snapshot)
     done("analyse", {"small_world": network["small_world"], "components": network["components"]})
     metrics_path = snapshot / "derived" / "unified_metrics.json"

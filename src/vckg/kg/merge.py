@@ -24,7 +24,10 @@ directly linked as parent/subsidiary/owner (no agency, no hub above ``HUB_LIMIT`
 after the audit in data/evaluation/wave2-merge-audit-20261129.
 
 Edges whose endpoints collapse onto the same triple are combined (evidence kept, tier recomputed: >= 2 articles is
-A_CORROBORATED); self-loops created by a merge are dropped and logged.
+A_CORROBORATED); self-loops created by a merge are dropped and logged. After merging, every edge must still fit the
+subject/object types of its relation in ``config/relations.yaml``; an edge that no longer fits (an organisation edge
+such as PARTNERS_WITH carried onto a person by ``PERSON_TITLE_AS_ORG``) is dropped and logged as
+``TYPE_MISMATCH_DROPPED``.
 """
 from __future__ import annotations
 
@@ -45,9 +48,10 @@ from vckg.kg.rules import person_key
 from vckg.kg.schema import copy_snapshot
 from vckg.kg.schema import network_metrics as _network_metrics
 
-VERSION = "merge-v2.2"
+VERSION = "merge-v2.3"
 ROOT = Path(__file__).resolve().parents[3]
 CURATED = ROOT / "config" / "identity_aliases.yaml"
+RELATIONS = ROOT / "config" / "relations.yaml"
 REGISTRY = ROOT / "data" / "campaign" / "mass" / "registry_cumulative.sqlite"
 COMPANY = {"ORGANIZATION", "BANK"}
 AGENCY = {"GOVERNMENT_AGENCY", "REGULATOR"}
@@ -276,6 +280,19 @@ def person_merges(c: Clusters, nodes: dict[str, dict], edges: list[dict]) -> Non
                     c.union(a, b, "PERSON_SAME_NAME_NEAR_ORG", key)
 
 
+def endpoint_types(path: Path = RELATIONS) -> dict[str, tuple[set[str], set[str]]]:
+    """Allowed subject and object entity types per predicate, from the relation inventory."""
+    spec = yaml.safe_load(path.read_text(encoding="utf-8"))["relations"]
+    return {p: (set(r["subject"]), set(r["object"])) for p, r in spec.items()}
+
+
+def fits_schema(predicate: str, subject_type: str, object_type: str, types: dict[str, tuple[set[str], set[str]]]) -> bool:
+    if predicate not in types:
+        return True  # relations outside the inventory are not this stage's business
+    subjects, objects = types[predicate]
+    return subject_type in subjects and object_type in objects
+
+
 def _canonical(members: set[str], nodes: dict[str, dict], tickers: dict[str, str], degree: Counter) -> str:
     rank = {"VERIFIED": 3, "ARTICLE_GROUNDED": 2, "PROVISIONAL": 1}
     return max(members, key=lambda n: (nodes[n]["entity_type"] == "PERSON", n in tickers,
@@ -287,8 +304,9 @@ def _date(value: str) -> str:
     return "" if value.startswith("2002-01-01") else value
 
 
-def apply(snapshot: Path, registry: Path = REGISTRY, curated_path: Path = CURATED) -> dict:
+def apply(snapshot: Path, registry: Path = REGISTRY, curated_path: Path = CURATED, relations_path: Path = RELATIONS) -> dict:
     target = snapshot / "derived" / "unified.sqlite"
+    types = endpoint_types(relations_path)
     tickers_by_entity, registry_names = registry_index(registry)
     curated = load_curated(curated_path)
     curated_persons = load_curated_persons(curated_path)
@@ -325,11 +343,14 @@ def apply(snapshot: Path, registry: Path = REGISTRY, curated_path: Path = CURATE
         for r in db.execute("SELECT evidence_id, edge_uid, article_id, published_at, factual_status FROM evidence"):
             evidence[r["edge_uid"]].append(dict(r))
         groups = defaultdict(list)
-        dropped_loops = []
+        dropped_loops, dropped_types = [], []
         for e in edges:
             s, o = canon[e["subject_id"]], canon[e["object_id"]]
             if s == o:
                 dropped_loops.append(e["edge_uid"])
+                continue
+            if not fits_schema(e["predicate"], nodes[s]["entity_type"], nodes[o]["entity_type"], types):
+                dropped_types.append(e["edge_uid"])
                 continue
             groups[(s, e["predicate"], o)].append(e)
         updates, combine = [], []
@@ -350,10 +371,12 @@ def apply(snapshot: Path, registry: Path = REGISTRY, curated_path: Path = CURATE
         db.executemany("INSERT INTO merge_v2_log VALUES(?,?,?,?)", [(n, t, *rule_of.get(n, ("", ""))) for n, t in moved.items()])
         db.execute("CREATE TABLE merge_v2_edge_log(edge_uid TEXT PRIMARY KEY, action TEXT NOT NULL, into_uid TEXT)")
         db.executemany("INSERT INTO merge_v2_edge_log VALUES(?,?,?)", [(u, "SELF_LOOP_DROPPED", None) for u in dropped_loops] +
+                       [(u, "TYPE_MISMATCH_DROPPED", None) for u in dropped_types] +
                        [(old, "COMBINED", new) for new, old in combine])
         db.executemany("UPDATE evidence SET edge_uid=? WHERE edge_uid=?", combine)
-        db.executemany("DELETE FROM evidence WHERE edge_uid=?", [(u,) for u in dropped_loops])
-        db.executemany("DELETE FROM edges WHERE edge_uid=?", [(u,) for u in dropped_loops] + [(old,) for _, old in combine])
+        dropped = [(u,) for u in dropped_loops + dropped_types]
+        db.executemany("DELETE FROM evidence WHERE edge_uid=?", dropped)
+        db.executemany("DELETE FROM edges WHERE edge_uid=?", dropped + [(old,) for _, old in combine])
         db.executemany("UPDATE edges SET subject_id=?, object_id=?, factual_status=?, evidence_count=?, article_count=?, support_tier=?,"
                        " factual_statuses=?, source_edge_uids=? WHERE edge_uid=?", updates)
         db.execute("ALTER TABLE edges ADD COLUMN merge_changed INTEGER NOT NULL DEFAULT 0")
@@ -367,6 +390,8 @@ def apply(snapshot: Path, registry: Path = REGISTRY, curated_path: Path = CURATE
             merged = sorted(current | {fold(x) for x in names} - {fold(nodes[t]["name"])})
             db.execute("UPDATE nodes SET aliases=? WHERE node_id=?", (json.dumps(merged, ensure_ascii=False), t))
         db.executemany("DELETE FROM nodes WHERE node_id=?", [(n,) for n in moved])
+        # a node whose only edges were dropped above is no longer part of the graph
+        orphans = db.execute("DELETE FROM nodes WHERE node_id NOT IN (SELECT subject_id FROM edges UNION SELECT object_id FROM edges)").rowcount
         stamp = datetime.now().astimezone().isoformat(timespec="seconds")
         db.executemany("INSERT OR REPLACE INTO gate_meta VALUES(?,?)", [("merge", VERSION), ("merge_at", stamp)])
         analysis = _network_metrics(db)
@@ -379,6 +404,7 @@ def apply(snapshot: Path, registry: Path = REGISTRY, curated_path: Path = CURATE
     summary = {"version": VERSION, "built_at": stamp, "before": {"nodes": len(nodes), "edges": len(edges)}, "after": after,
                "merged_nodes_by_rule": dict(Counter(rule_of[n][0] for n in moved if n in rule_of)),
                "merged_nodes": len(moved), "combined_edges": len(combine), "self_loops_dropped": len(dropped_loops),
+               "type_mismatch_dropped": len(dropped_types), "orphan_nodes_dropped": orphans,
                "refused_unions": dict(c.refused.most_common()), "analysis": analysis,
                "quality_note": "Merges change endpoints: measure precision on a fresh sample that over-weights merged edges."}
     folder = snapshot / "derived"

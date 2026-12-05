@@ -96,3 +96,15 @@ def test_person_names_differing_only_in_tone_marks_are_different_people():
     person_merges(c, nodes, edges)
     assert c.find("p1") == c.find("p3") != c.find("p2")
     assert person_key("Nguyễn Thị Hoà") == person_key("nguyễn thị  Hòa")
+
+
+def test_fits_schema_uses_relation_inventory():
+    from vckg.kg.merge import endpoint_types, fits_schema
+
+    types = endpoint_types()
+    assert fits_schema("PARTNERS_WITH", "ORGANIZATION", "BANK", types)
+    # "Công ty của tỷ phú Phạm Nhật Vượng bắt tay Viettel Post": after PERSON_TITLE_AS_ORG the subject is a person
+    assert not fits_schema("PARTNERS_WITH", "ORGANIZATION", "PERSON", types)
+    assert not fits_schema("ISSUED_BOND", "PERSON", "BOND_ISSUE", types)
+    assert fits_schema("OWNS_SHARES_IN", "PERSON", "ORGANIZATION", types)
+    assert fits_schema("SANCTIONED_BY", "PERSON", "REGULATOR", types)

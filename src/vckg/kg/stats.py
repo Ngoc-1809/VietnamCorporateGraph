@@ -10,6 +10,12 @@ sigma = (C / C_rand) / (L / L_rand). L_rand is averaged over ``trials`` random g
 ``random_sources`` BFS sources to keep the run short). C_rand is the expected clustering of G(n, m), 2m / (n(n - 1)):
 with a mean degree near 2 a random graph holds only a handful of triangles, so the clustering measured on a few samples
 swings by an order of magnitude between seeds and would make sigma meaningless. The sampled value is still reported.
+
+sigma grows with the size of a sparse network (C_rand ~ k/n), so ``--omega`` adds the small-world propensity of
+Telesford et al. (2011), omega = L_r / L - C / C_l, against references that keep the degree sequence: L_r from
+degree-preserving random rewirings (``nx.random_reference``), C_l from lattice rewirings (``nx.lattice_reference``).
+As in ``networkx.omega`` C_l is never taken below C. omega near 0 = small world, near -1 = lattice-like, near +1 =
+random-like. The same random references also give sigma against the degree-preserving null (``sigma_degree``).
 """
 from __future__ import annotations
 
@@ -63,6 +69,54 @@ def small_world(graph: nx.Graph, trials: int = 5, random_sources: int = 500, see
             "theoretical_random_path_ln_n_over_ln_k": round(math.log(n) / math.log(mean_degree), 3) if mean_degree > 1 else None,
             "sigma": round((clustering / c_rand) / (path_length / l_rand), 2) if c_rand and path_length else None,
             "random_trials": trials, "random_bfs_sources": random_sources}
+
+
+def _reference(task: tuple) -> dict:
+    kind, graph, niter, seed = task
+    if kind == "random":
+        reference = nx.random_reference(graph, niter=niter, connectivity=True, seed=seed)
+        return {"kind": kind, "L": nx.average_shortest_path_length(reference), "C": nx.average_clustering(reference)}
+    reference = nx.lattice_reference(graph, niter=niter, connectivity=True, seed=seed)
+    return {"kind": kind, "C": nx.average_clustering(reference)}
+
+
+def omega(graph: nx.Graph, references: int = 4, random_niter: int = 2, lattice_niter: int = 5, seed: int = 7,
+          workers: int | None = None) -> dict:
+    """Telesford omega on the largest component, references built in parallel (each takes minutes at ~6k edges)."""
+    from concurrent.futures import ProcessPoolExecutor
+
+    giant = nx.convert_node_labels_to_integers(graph.subgraph(max(nx.connected_components(graph), key=len)).copy())
+    tasks = [("random", giant, random_niter, seed + i) for i in range(references)]
+    tasks += [("lattice", giant, lattice_niter, seed + 100 + i) for i in range(references)]
+    with ProcessPoolExecutor(max_workers=workers or len(tasks)) as pool:
+        results = list(pool.map(_reference, tasks))
+    path_length, clustering = nx.average_shortest_path_length(giant), nx.average_clustering(giant)
+    random_l = [r["L"] for r in results if r["kind"] == "random"]
+    random_c = [r["C"] for r in results if r["kind"] == "random"]
+    lattice_c = [r["C"] for r in results if r["kind"] == "lattice"]
+    l_r, c_r, c_l = statistics.mean(random_l), statistics.mean(random_c), max([clustering, *lattice_c])
+    return {"nodes": giant.number_of_nodes(), "edges": giant.number_of_edges(),
+            "average_shortest_path": round(path_length, 3), "average_clustering": round(clustering, 5),
+            "degree_random_average_shortest_path": round(l_r, 3), "degree_random_average_clustering": round(c_r, 5),
+            "lattice_average_clustering": [round(c, 5) for c in lattice_c], "lattice_clustering_used": round(c_l, 5),
+            "omega": round(l_r / path_length - clustering / c_l, 3),
+            "sigma_degree": round((clustering / c_r) / (path_length / l_r), 2),
+            "references": references, "random_niter": random_niter, "lattice_niter": lattice_niter}
+
+
+def add_omega(snapshot: Path, **options) -> dict:
+    """Compute omega for a built snapshot and store it next to the other statistics."""
+    target = snapshot / "derived" / "unified.sqlite"
+    with closing(sqlite3.connect(f"file:{target.as_posix()}?mode=ro", uri=True)) as db:
+        edges = [(r[0], r[1]) for r in db.execute("SELECT subject_id, object_id FROM edges") if r[0] != r[1]]
+    result = omega(nx.Graph(edges), **options)
+    for name in ("network_stats.json", "unified_metrics.json"):
+        path = snapshot / "derived" / name
+        if path.exists():
+            data = json.loads(path.read_text(encoding="utf-8"))
+            data["omega"] = result
+            path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    return result
 
 
 def compute(snapshot: Path, trials: int = 5) -> dict:
@@ -121,11 +175,16 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("snapshot", type=Path, nargs="?", help="snapshot folder (default: ACTIVE.txt)")
     parser.add_argument("--trials", type=int, default=5)
+    parser.add_argument("--omega", action="store_true", help="only add Telesford omega (slow: minutes per reference)")
+    parser.add_argument("--references", type=int, default=4)
     args = parser.parse_args()
     if args.snapshot is None:
         from vckg.final_project.app import snapshot_dir
 
         args.snapshot = snapshot_dir()
+    if args.omega:
+        print(json.dumps(add_omega(args.snapshot, references=args.references), ensure_ascii=False, indent=2))
+        return
     result = compute(args.snapshot, args.trials)
     print(json.dumps({k: result[k] for k in ("graph", "components", "small_world")}, ensure_ascii=False, indent=2))
 
