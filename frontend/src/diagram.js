@@ -19,6 +19,17 @@ function svg(tag, attrs = {}, parent = null) {
   return el;
 }
 
+/** A bond lot issued by the centre. */
+export const isBondLot = (rel) => rel.predicate === "ISSUED_BOND" && rel.center_is === "subject";
+export const bondGroupId = (centerId) => `bonds:${centerId}`;
+/** Lots counted as the bond table shows them: by code, or by size + terms + status + year when no code is printed. */
+export function countLots(rels) {
+  return new Set(rels.map((r) => {
+    const b = r.bond || {};
+    return b.code || [b.amount, b.currency, b.term_months, b.rate, r.factual_status, (b.issue_date || r.first_date || "").slice(0, 4)].join("|");
+  })).size;
+}
+
 /** Which side of the centre a relation belongs on. */
 export function sideOf(rel, centerType) {
   const fam = familyOf(rel.predicate);
@@ -51,12 +62,19 @@ export function sideTitles(centerType) {
 export function layout(data, { expanded = {}, cap = 8, width = 1000, height = 640 } = {}) {
   const center = data.node;
   const byOther = new Map();
+  // an issuer's bond lots are one node ("12 lô trái phiếu"), not a fan of leaves; the lots are listed in a table
+  const lots = data.relations.filter((r) => isBondLot(r));
+  const groupBonds = lots.length > 1;
   for (const rel of data.relations) {
-    let entry = byOther.get(rel.other_id);
+    const key = groupBonds && isBondLot(rel) ? bondGroupId(center.node_id) : rel.other_id;
+    let entry = byOther.get(key);
     if (!entry) {
-      entry = { id: rel.other_id, name: rel.other_name, type: rel.other_type, degree: rel.other_degree,
-        ticker: rel.other_ticker, rels: [], side: null, score: 0 };
-      byOther.set(rel.other_id, entry);
+      entry = key === rel.other_id
+        ? { id: rel.other_id, name: rel.other_name, type: rel.other_type, degree: rel.other_degree,
+          ticker: rel.other_ticker, rels: [], side: null, score: 0 }
+        : { id: key, name: `${countLots(lots)} lô trái phiếu`, type: "BOND_ISSUE", degree: lots.length, rels: [], side: null,
+          score: 0, group: true };
+      byOther.set(key, entry);
     }
     entry.rels.push(rel);
     const side = sideOf(rel, center.entity_type);
@@ -448,6 +466,8 @@ export class StructureDiagram {
     if (entry) { this.markSelected(id); return; }
     const rel = this.data.relations.find((r) => r.other_id === id);
     if (!rel) return;
+    const group = isBondLot(rel) && this.lay.nodes.find((n) => n.id === bondGroupId(this.data.node.node_id));
+    if (group) { this.markSelected(group.id); return; }
     const side = sideOf(rel, this.data.node.entity_type);
     this.expanded = { ...this.expanded, [side]: true };
     this.render(this.data, { reset: false });

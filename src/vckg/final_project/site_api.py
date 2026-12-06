@@ -256,6 +256,8 @@ def entity(node_id: str, evidence_per_edge: int = Query(3, ge=1, le=10)) -> dict
         community = connection.execute("SELECT count(*) FROM nodes WHERE community=?", (node["community"],)
                                        ).fetchone()[0]
         node_count = connection.execute("SELECT count(*) FROM nodes").fetchone()[0]
+        bond_ids = [row["object_id"] for row in rows if row["predicate"] == "ISSUED_BOND"]
+        bond_facts = _bond_facts(connection, bond_ids + ([node_id] if node["entity_type"] == "BOND_ISSUE" else []))
     relations = []
     for row in rows:
         item = {k: row[k] for k in ("edge_uid", "predicate", "subject_id", "object_id", "subject_name", "object_name",
@@ -269,10 +271,13 @@ def entity(node_id: str, evidence_per_edge: int = Query(3, ge=1, le=10)) -> dict
                      "last_date": dates.get(row["edge_uid"], ("", ""))[1],
                      "successor": successors.get(row["edge_uid"]),
                      "evidence": evidence.get(row["edge_uid"], [])})
+        if row["predicate"] == "ISSUED_BOND" and row["object_id"] in bond_facts:
+            item["bond"] = bond_facts[row["object_id"]]
         relations.append(item)
     aliases = [a for a in _aliases(node.get("aliases")) if a and a.lower() != node["name"].lower()]
     return {"node": {**node, "ticker": ticks.get(node_id), "aliases": aliases[:8], "pagerank_rank": rank,
-                     "community_size": community, "node_count": node_count, "articles": articles},
+                     "community_size": community, "node_count": node_count, "articles": articles,
+                     "bond": bond_facts.get(node_id)},
             "relations": relations, "shown": len(relations), "total": total, "predicate_counts": counts}
 
 
@@ -307,6 +312,24 @@ def network(communities: int = Query(12, ge=1, le=40)) -> dict:
             "SELECT * FROM nodes ORDER BY pagerank DESC LIMIT 12")]
     keep = {k: stats.get(k) for k in ("graph", "components", "small_world", "k_core", "omega")}
     return {"stats": keep, "communities": cards, "predicates": predicates, "types": types, "hubs": hubs}
+
+
+BOND_FIELDS = ("code", "amount", "currency", "face_value", "term_months", "rate", "issue_date", "maturity_date", "kinds",
+               "status", "first_reported", "last_reported", "article_count")
+
+
+def _bond_facts(connection: sqlite3.Connection, node_ids: list[str]) -> dict[str, dict]:
+    """Facts of each bond lot (size, term, rate, dates) from ``bond_issues``; empty for snapshots built before it existed."""
+    if not node_ids or not connection.execute("SELECT 1 FROM sqlite_master WHERE name='bond_issues'").fetchone():
+        return {}
+    rows = connection.execute(f"SELECT node_id, {', '.join(BOND_FIELDS)} FROM bond_issues WHERE node_id IN "
+                              f"({','.join('?' * len(node_ids))})", node_ids).fetchall()
+    out = {}
+    for row in rows:
+        item = {k: row[k] for k in BOND_FIELDS}
+        item["kinds"] = json.loads(item["kinds"] or "[]")
+        out[row["node_id"]] = item
+    return out
 
 
 def _superseded(connection: sqlite3.Connection) -> str:

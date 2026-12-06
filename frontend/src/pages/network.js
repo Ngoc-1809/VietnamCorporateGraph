@@ -6,7 +6,7 @@ import forceAtlas2 from "graphology-layout-forceatlas2";
 import Sigma, { DEFAULT_STYLES } from "sigma";
 import { layerFill, sdfCircle, sdfDiamond, sdfSquare } from "sigma/rendering";
 import { api, getJSON, prefetchEntity } from "../api.js";
-import { FAMILIES, FAMILY_ORDER, PREDICATES, esc, entityHref, familyOf, fmtDate, fmtDec, fmtNum, isAuthority, publisherName,
+import { FAMILIES, FAMILY_ORDER, PREDICATES, esc, entityHref, familyOf, fmtDate, fmtNum, isAuthority, publisherName,
   reducedMotion, sentence, truncate, TYPE_LABEL, urlDate } from "../format.js";
 import { $, $$, errorBlock, h, hideTip, progressDone, progressStart, showTip } from "../ui.js";
 
@@ -44,25 +44,6 @@ function communityTitle(card) {
   const auth = card.members.find((m) => isAuthority(m.entity_type));
   if (auth && card.members.indexOf(auth) === 0) return `Quanh ${truncate(auth.name, 30)}`;
   return names.length ? `Nhóm ${names.join(" · ")}` : `Cụm ${card.community}`;
-}
-
-function metricCards(stats) {
-  const sw = stats.small_world || {}, g = stats.graph || {}, comp = stats.components || {};
-  const ratio = sw.random_average_clustering ? Math.round(sw.average_clustering / sw.random_average_clustering) : null;
-  const maxPath = Math.max(sw.average_shortest_path || 0, sw.random_average_shortest_path || 0) || 1;
-  return `<div class="metric-grid">
-    <div class="card metric"><div class="label">Khoảng cách trung bình</div><b class="num">${fmtDec(sw.average_shortest_path, 1)} bước</b>
-      <p>Trong cụm liên thông lớn nhất (${fmtNum(sw.nodes)} thực thể), hai bên bất kỳ nối với nhau qua trung bình ${fmtDec(sw.average_shortest_path, 1)} quan hệ,
-        ngắn hơn một mạng ngẫu nhiên cùng kích thước.</p>
-      <div class="compare-bar"><span>Mạng này</span><div class="track"><div class="fill" style="width:${(sw.average_shortest_path / maxPath) * 100}%"></div></div><span class="num">${fmtDec(sw.average_shortest_path, 1)}</span></div>
-      <div class="compare-bar"><span>Ngẫu nhiên</span><div class="track"><div class="fill ref" style="width:${(sw.random_average_shortest_path / maxPath) * 100}%"></div></div><span class="num">${fmtDec(sw.random_average_shortest_path, 1)}</span></div></div>
-    <div class="card metric"><div class="label">Mức tụ cụm</div><b class="num">${ratio ? `Gấp ${fmtNum(ratio)} lần` : "–"}</b>
-      <p>Hai đối tác của cùng một bên hay cũng có quan hệ với nhau (hệ số tụ cụm ${fmtDec(sw.average_clustering, 3)}, mạng ngẫu nhiên ${fmtDec(sw.random_average_clustering, 4)}).
-        Đường ngắn cộng tụ cụm cao là dấu hiệu của mạng "thế giới nhỏ" (σ = ${fmtDec(sw.sigma, 0)}).</p></div>
-    <div class="card metric"><div class="label">Độ liên thông</div><b class="num">${fmtDec((sw.share_of_graph || 0) * 100, 0)}%</b>
-      <p>${fmtNum(comp.largest)} trên ${fmtNum(g.nodes)} thực thể nằm trong một mạng nối liền; phần còn lại rải ở ${fmtNum(comp.count - 1)} cụm nhỏ.
-        ${fmtDec((g.leaf_share || 0) * 100, 0)}% thực thể chỉ có đúng một quan hệ được báo chí nhắc.</p></div>
-  </div>`;
 }
 
 function predicateBars(predicates) {
@@ -206,8 +187,8 @@ class CommunityView {
 export async function mount(main, params) {
   const root = h(`<div class="page-network"><div class="container">
     <div class="page-head"><div class="eyebrow">Toàn cảnh mạng</div><h1>Mạng doanh nghiệp nhìn từ trên cao</h1>
-      <p>Cả đồ thị có bao nhiêu thực thể, nối với nhau chặt tới đâu, và tách thành những nhóm nào. Chọn một nhóm để xem bên trong.</p></div>
-    <div id="net-body"><div class="metric-grid"><div class="card metric"><div class="skel block"></div></div><div class="card metric"><div class="skel block"></div></div><div class="card metric"><div class="skel block"></div></div></div></div>
+      <p>Các loại quan hệ, những thực thể kết nối nhiều nhất, và các nhóm mà đồ thị tách ra. Chọn một nhóm để xem bên trong.</p></div>
+    <div id="net-body"><div class="card" style="padding:18px"><div class="skel block"></div></div></div>
   </div></div>`);
   main.append(root);
   progressStart();
@@ -222,8 +203,7 @@ export async function mount(main, params) {
   const body = $("#net-body", root);
   const families = {};
   for (const p of data.predicates) families[familyOf(p.predicate)] = (families[familyOf(p.predicate)] || 0) + p.n;
-  body.innerHTML = `${metricCards(data.stats)}
-    <section class="section" style="padding-top:34px"><div class="two-col" style="grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:28px">
+  body.innerHTML = `<section class="section" style="padding-top:8px"><div class="two-col" style="grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:28px">
       <div><div class="section-head"><div><h2>Các loại quan hệ</h2><p>Số quan hệ theo từng loại, nhóm theo màu.</p></div></div>${predicateBars(data.predicates)}</div>
       <div><div class="section-head"><div><h2>Kết nối nhiều nhất</h2><p>Xếp theo mức được các thực thể quan trọng khác liên kết tới (PageRank).</p></div></div>
         <ol class="aside-list" style="counter-reset:none">${data.hubs.slice(0, 10).map((x, i) => `<li><span><span class="muted num" style="display:inline-block;width:22px">${i + 1}</span>

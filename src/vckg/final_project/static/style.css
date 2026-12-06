@@ -585,3 +585,7 @@ body { background: radial-gradient(1200px 560px at 78% -120px, #b7d4f1 0%, rgba(
 .fact:first-child { padding-left: 18px; }
 .fact b { white-space: nowrap; font-size: clamp(26px, 2.35vw, 34px); }
 .fact-icon { width: 42px; height: 42px; padding: 9px; }
+/* ---- bond lot facts (a lot's own page) */
+.bond-facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0 0 6px; font-size: 14px; }
+.bond-facts dt { color: var(--muted); }
+.bond-facts dd { margin: 0; color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }

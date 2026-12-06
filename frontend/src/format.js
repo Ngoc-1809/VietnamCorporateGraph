@@ -49,6 +49,7 @@ export function statusLabel(rel) {
   const s = statusOf(rel);
   if (s === "current" && familyOf(rel.predicate) === "lead") return "Đương nhiệm";
   if (s === "past" && familyOf(rel.predicate) === "lead") return "Đã thôi";
+  if (rel.predicate === "ISSUED_BOND") return s === "planned" ? "Kế hoạch phát hành" : "Đã phát hành";
   return STATUS_LABEL[s];
 }
 
@@ -90,6 +91,17 @@ export function fmtDate(iso) {
 }
 export const fmtNum = (n) => (n == null ? "–" : Number(n).toLocaleString("vi-VN"));
 export const fmtDec = (n, digits = 2) => (n == null ? "–" : Number(n).toLocaleString("vi-VN", { maximumFractionDigits: digits }));
+/** Bond lot facts as words: "3.000 tỷ đồng", "36 tháng", "9,5%/năm". */
+export function bondSize(b) {
+  if (!b || b.amount == null) return "–";
+  if (b.currency === "USD") return b.amount >= 1000 ? `${fmtDec(b.amount / 1000)} tỷ USD` : `${fmtDec(b.amount)} triệu USD`;
+  return b.amount >= 1 ? `${fmtDec(b.amount, 1)} tỷ đồng` : `${fmtDec(b.amount * 1000)} triệu đồng`;
+}
+export function bondTerm(b) {
+  if (!b || !b.term_months) return "–";
+  return b.term_months % 12 === 0 ? `${b.term_months / 12} năm` : `${b.term_months} tháng`;
+}
+export const bondRate = (b) => (b && b.rate != null ? `${fmtDec(b.rate)}%/năm` : "–");
 export const publisherName = (p) => ({ "cafef.vn": "CafeF", "vietstock.vn": "Vietstock", "baodautu.vn": "Báo Đầu tư" }[p] || p || "");
 
 export function esc(text) {

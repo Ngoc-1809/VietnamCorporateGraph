@@ -5,6 +5,7 @@
     gate       sentence-level quality rules, status and support tier                                 (kg.gate)
     precision  edge-level rules for single-sentence LLM edges and generic organisation names         (kg.precision)
     merge      display-level entity consolidation (aliases, legal names, people at the same company)   (kg.merge)
+    bonds      ISSUED_BOND rebuilt from the article text: one node per bond lot, real issue facts      (kg.bonds)
     succession chair/CEO roles handed to a newer appointee are shown as ENDED                           (kg.succession)
     analyse    PageRank, Louvain, k-core, small-world statistics                                      (kg.stats)
 
@@ -20,7 +21,7 @@ from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 
-from vckg.kg import gate, merge, names, precision, stats, succession
+from vckg.kg import bonds, gate, merge, names, precision, stats, succession
 from vckg.kg.assemble import PIPELINE, STAGING, assemble
 from vckg.kg.schema import OUT
 
@@ -58,6 +59,9 @@ def build(er_dir: Path, profile: str = "full", name: str | None = None, out_root
     done("precision", filtered["reasons"])
     merged = merge.apply(snapshot)
     done("merge", merged["merged_nodes_by_rule"])
+    issued = bonds.apply(snapshot, staging)
+    done("bonds", {"lots": issued["after"]["bond_lots"], "with_code": issued["after"]["bond_lots_with_code"],
+                   "issuers": issued["after"]["bond_issuers"], "removed": issued["removed"]})
     ended = succession.apply(snapshot)
     done("succession", {"ended": ended["ended"], "by_predicate": ended["by_predicate"]})
     network = stats.compute(snapshot)

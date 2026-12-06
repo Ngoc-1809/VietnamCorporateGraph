@@ -1,8 +1,8 @@
 // Entity tear sheet (company, bank, authority, person): header, KPIs, structure diagram, evidence panel,
 // relation tables by family, timeline. Moving to another entity keeps the diagram and slides shared nodes.
 import { api, cached, prefetchEntity } from "../api.js";
-import { StructureDiagram, sideTitles } from "../diagram.js";
-import { FAMILIES, FAMILY_ORDER, ICONS, PREDICATES, esc, entityHref, familyOf, fmtDate, fmtNum, isAuthority, isPerson,
+import { StructureDiagram, isBondLot, sideTitles } from "../diagram.js";
+import { FAMILIES, FAMILY_ORDER, ICONS, PREDICATES, bondRate, bondSize, bondTerm, esc, entityHref, familyOf, fmtDate, fmtNum, isAuthority, isPerson,
   publisherName, roleFromCenter, sentence, statusLabel, statusOf, truncate, typeIcon, TYPE_LABEL } from "../format.js";
 import { $, $$, errorBlock, h, progressDone, progressStart, setTitle } from "../ui.js";
 
@@ -82,17 +82,33 @@ function summary(data) {
     const subs = rels.filter((r) => (r.predicate === "SUBSIDIARY_OF" && r.center_is === "object") || (r.predicate === "OWNS_SHARES_IN" && r.center_is === "subject"));
     if (subs.length) parts.push(`Nắm vốn hoặc là công ty mẹ của ${fmtNum(new Set(subs.map((r) => r.other_id)).size)} doanh nghiệp.`);
   }
+  const lots = groupLots(rels);
+  if (lots.length) {
+    const done = lots.filter((g) => g.rels[0].factual_status !== "PLANNED"), planned = lots.length - done.length;
+    const vnd = done.map((g) => g.bond).filter((b) => b && b.currency === "VND" && b.amount != null);
+    const total = vnd.reduce((s, b) => s + b.amount, 0);
+    parts.push(`Báo chí ghi nhận ${fmtNum(done.length)} lô trái phiếu đã phát hành${vnd.length ? ` (${vnd.length} lô có quy mô, tổng ${bondSize({ amount: total, currency: "VND" })})` : ""}${planned ? ` và ${fmtNum(planned)} kế hoạch phát hành` : ""}; xem mục Trái phiếu.`);
+  }
+  if (node.entity_type === "BOND_ISSUE" && node.bond) parts.unshift(bondFacts(node.bond));
   const legal = isAuthority(node.entity_type) ? 0 : famCount(data, "legal");
   if (legal) parts.push(`Có ${fmtNum(legal)} quan hệ pháp lý (xử phạt, khởi tố/truy tố) được báo chí nhắc; xem mục Pháp lý.`);
   if (!parts.length) parts.push(`${esc(node.name)} có ${fmtNum(data.total)} quan hệ trong đồ thị.`);
   return parts.map((p) => `<p>${p}</p>`).join("");
 }
 
+function bondFacts(b) {
+  const rows = [["Mã trái phiếu", b.code], ["Quy mô", b.amount != null && bondSize(b)], ["Mệnh giá", b.face_value != null && bondSize({ amount: b.face_value, currency: b.currency })],
+    ["Kỳ hạn", b.term_months && bondTerm(b)], ["Lãi suất", b.rate != null && bondRate(b)], ["Ngày phát hành", b.issue_date && fmtDate(b.issue_date)],
+    ["Ngày đáo hạn", b.maturity_date && fmtDate(b.maturity_date)], ["Hình thức", b.kinds.length && b.kinds.join(", ")],
+    ["Trạng thái", b.status === "PLANNED" ? "Kế hoạch phát hành" : "Đã phát hành"]].filter(([, v]) => v);
+  return `<dl class="bond-facts">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(String(v))}</dd>`).join("")}</dl>`;
+}
+
 // ------------------------------------------------------------------ relation tables
 function sectionsFor(data) {
   const node = data.node, person = isPerson(node.entity_type), authority = isAuthority(node.entity_type);
   const byFam = Object.fromEntries(FAMILY_ORDER.map((f) => [f, []]));
-  for (const r of data.relations) byFam[familyOf(r.predicate)].push(r);
+  for (const r of data.relations) if (!isBondLot(r)) byFam[familyOf(r.predicate)].push(r);
   const titles = {
     lead: person ? "Chức vụ" : "Ban lãnh đạo",
     own: person ? "Sở hữu & đầu tư" : "Cơ cấu sở hữu",
@@ -134,8 +150,53 @@ function tableHtml(section, center) {
   </section>`;
 }
 
+/** Lots without a printed code are separate graph nodes per article (nothing ties them together); in the table the
+ *  ones with the same size, term, rate, status and year are shown as one row, marked as possibly the same lot. */
+function groupLots(rels) {
+  const out = [], byKey = new Map();
+  for (const r of rels.filter(isBondLot)) {
+    const b = r.bond || { kinds: [] };
+    if (b.code) { out.push({ rels: [r], bond: b }); continue; }
+    const key = [b.amount, b.currency, b.term_months, b.rate, r.factual_status, (b.issue_date || r.first_date || "").slice(0, 4)].join("|");
+    let group = byKey.get(key);
+    if (!group) { group = { rels: [], bond: b }; byKey.set(key, group); out.push(group); }
+    group.rels.push(r);
+  }
+  for (const g of out) {
+    g.first = g.rels.map((r) => r.first_date).filter(Boolean).sort()[0] || "";
+    g.articles = g.rels.reduce((n, r) => n + r.article_count, 0);
+  }
+  return out.sort((a, b) => (b.bond.issue_date || b.first).localeCompare(a.bond.issue_date || a.first));
+}
+
+/** The issuer's bond lots: one row per lot with its size, term, rate and dates; quotes open below the row. */
+function bondTableHtml(data) {
+  const lots = groupLots(data.relations);
+  if (!lots.length) return "";
+  const rows = lots.map((g) => {
+    const r = g.rels[0], b = g.bond;
+    const when = b.issue_date ? fmtDate(b.issue_date) : g.first ? `tin ${fmtDate(g.first)}` : "–";
+    const same = g.rels.length > 1 ? `<div class="small muted">${g.rels.length} bài nêu cùng quy mô và điều khoản, không nêu mã: có thể là một lô</div>` : "";
+    return `<tr class="row" data-uid="${esc(r.edge_uid)}" data-other="${esc(r.other_id)}" tabindex="0">
+      <td><span class="caret">▸</span></td>
+      <td><a class="who" href="${entityHref(r.other_id)}" data-id="${esc(r.other_id)}">${esc(b.code || "Lô không có mã")}</a>
+        ${b.kinds.length ? `<div class="small muted">${esc(b.kinds.join(", "))}</div>` : ""}${same}</td>
+      <td class="num">${esc(bondSize(b))}</td><td class="num">${esc(bondTerm(b))}</td><td class="num">${esc(bondRate(b))}</td>
+      <td class="num">${esc(when)}</td><td>${statusCell(r)}</td><td class="n num">${fmtNum(g.articles)}</td>
+    </tr>
+    <tr class="quotes" data-for="${esc(r.edge_uid)}" hidden><td colspan="8">${g.rels.flatMap((x) => x.evidence.map((ev) => quoteHtml(ev, x, data.node.name))).join("")
+      || '<p class="muted small">Không có câu trích dẫn.</p>'}</td></tr>`;
+  }).join("");
+  return `<section class="card fade-in" id="sec-bonds">
+    <div class="card-head"><h2><span class="dot fam fam-deal"></span>Trái phiếu đã phát hành</h2>
+      <span class="muted">${fmtNum(lots.length)} dòng · ngày phát hành theo bài báo, hoặc ngày đưa tin khi bài không nêu</span></div>
+    <div class="table-wrap"><table class="data"><thead><tr><th style="width:26px"></th><th>Lô trái phiếu</th><th>Quy mô</th>
+      <th>Kỳ hạn</th><th>Lãi suất</th><th>Phát hành</th><th>Trạng thái</th><th class="n">Số bài</th></tr></thead><tbody>${rows}</tbody></table></div>
+  </section>`;
+}
+
 function timelineHtml(data) {
-  const items = data.relations.filter((r) => r.last_date).sort((a, b) => b.last_date.localeCompare(a.last_date)).slice(0, 14);
+  const items = data.relations.filter((r) => r.last_date && !isBondLot(r)).sort((a, b) => b.last_date.localeCompare(a.last_date)).slice(0, 14);
   if (!items.length) return "";
   return `<section class="card fade-in"><div class="card-head"><h2>Dòng thời gian</h2>
     <span class="muted">theo ngày bài báo gần nhất của mỗi quan hệ</span></div>
@@ -250,8 +311,8 @@ export async function mount(main, params) {
     const narrow = $("#diagram", root).clientWidth < 640;
     state.diagram = new StructureDiagram($("#diagram", root), {
       width: narrow ? 640 : 1000, cap: narrow ? 5 : 8,
-      onOpen: (id) => { location.hash = entityHref(id); },
-      onSelect: (node) => showEvidence(node.id),
+      onOpen: (id) => (id.startsWith("bonds:") ? toBonds() : (location.hash = entityHref(id))),
+      onSelect: (node) => (node.id.startsWith("bonds:") ? toBonds() : showEvidence(node.id)),
     });
     wireLegend();
     root.addEventListener("mouseover", (e) => {
@@ -286,7 +347,7 @@ export async function mount(main, params) {
       : `<p class="ev-empty">Chưa có quan hệ.</p>`;
     const sections = sectionsFor(data);
     const more = data.total > data.shown ? `<p class="muted small">Đang hiện ${fmtNum(data.shown)} quan hệ được nhắc nhiều nhất trên tổng ${fmtNum(data.total)}.</p>` : "";
-    $("#sections", root).innerHTML = sections.map((s) => tableHtml(s, data.node.name)).join("") + timelineHtml(data) + more;
+    $("#sections", root).innerHTML = sections.map((s) => tableHtml(s, data.node.name)).join("") + bondTableHtml(data) + timelineHtml(data) + more;
   }
 
   function wireLegend() {
@@ -299,6 +360,10 @@ export async function mount(main, params) {
         state.diagram.focusFamily(state.pinned);
       });
     }
+  }
+
+  function toBonds() {
+    $("#sec-bonds", root)?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
   function showEvidence(otherId, { scroll = false } = {}) {
