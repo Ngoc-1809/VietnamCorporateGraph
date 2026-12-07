@@ -54,6 +54,8 @@ với 9,15 ở đồ thị ngẫu nhiên, σ ≈ 113). Dùng khi cần tập c�
 
 ## Pipeline
 
+![Pipeline VCKG](docs/pipeline.png)
+
 ```text
 1. Thu thập   discover (sitemap/RSS, chấm điểm slug) -> acquire (robots.txt, ≥2,5 s/host, chỉ nguồn cleared) -> queue/raw pages
 2. NLP        process (chunk 200 bài, 1 worker GPU) -> jobs/pipeline_worker:
