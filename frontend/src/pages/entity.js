@@ -2,7 +2,7 @@
 // relation tables by family, timeline. Moving to another entity keeps the diagram and slides shared nodes.
 import { api, cached, prefetchEntity } from "../api.js";
 import { StructureDiagram, isBondLot, sideTitles } from "../diagram.js";
-import { FAMILIES, FAMILY_ORDER, ICONS, PREDICATES, bondRate, bondSize, bondTerm, esc, entityHref, familyOf, fmtDate, fmtNum, isAuthority, isPerson,
+import { FAMILIES, FAMILY_ORDER, ICONS, PREDICATES, bondRate, bondSize, bondTerm, esc, entityHref, familyOf, fmtDate, fmtDec, fmtNum, isAuthority, isPerson,
   publisherName, roleFromCenter, sentence, statusLabel, statusOf, truncate, typeIcon, TYPE_LABEL } from "../format.js";
 import { $, $$, errorBlock, h, progressDone, progressStart, setTitle } from "../ui.js";
 
@@ -205,6 +205,110 @@ function timelineHtml(data) {
       <div class="src">${esc(statusLabel(r))} · ${fmtNum(r.article_count)} bài${r.evidence[0] ? ` · ${esc(publisherName(r.evidence[0].publisher))}` : ""}</div></div></li>`).join("")}</ol></section>`;
 }
 
+// ------------------------------------------------------------------ position in the network (graph analysis)
+function networkHtml(data) {
+  const p = data.network;
+  if (!p) return "";
+  const n = data.node;
+  const person = isPerson(n.entity_type);
+  const reach = p.neighbours + p.two_hop;
+  const tile = (label, value, text, title = "") => `<div class="np-tile"${title ? ` title="${esc(title)}"` : ""}>
+    <div class="np-label">${label}</div><div class="np-value">${value}</div><div class="np-text">${text}</div></div>`;
+  const members = p.community_members.map((m) => `<a class="chip" href="${entityHref(m.node_id)}" data-id="${esc(m.node_id)}">${esc(truncate(m.name, 34))}</a>`).join("");
+  const tiles = [
+    tile("Kết nối trực tiếp", `${fmtNum(p.neighbours)} <small>bên</small>`,
+      `${fmtNum(p.in_degree)} quan hệ chiều vào · ${fmtNum(p.out_degree)} chiều ra<br>Hạng <b>#${fmtNum(p.degree_rank)}</b> theo số quan hệ`,
+      "Bậc của node: số quan hệ nối với thực thể này"),
+    tile("Ảnh hưởng (PageRank)", `#${fmtNum(p.pagerank_rank)} <small>/ ${fmtNum(p.node_count)}</small>`,
+      `Thuộc top ${fmtDec(p.pagerank_top_pct, 2)}% · PageRank ${fmtDec(p.pagerank, 5)}`
+        + (person ? "<br><span class=\"muted\">Cá nhân chủ yếu có quan hệ đi ra (giữ chức, sở hữu) nên PageRank thường thấp; nên xem số kết nối.</span>" : ""),
+      "PageRank: mức được các thực thể quan trọng khác trỏ tới"),
+    tile("Lõi mạng (k-core)", `k = ${fmtNum(p.core_number)} <small>/ tối đa ${fmtNum(p.max_core)}</small>`,
+      p.core_number > 1
+        ? `Nằm trong nhóm ${fmtNum(p.core_members)} thực thể mà mỗi bên nối với ít nhất ${fmtNum(p.core_number)} bên khác trong nhóm`
+        : "Nằm ở rìa mạng, chưa thuộc lõi nào",
+      "k-core: nhóm con lớn nhất trong đó mỗi node có ít nhất k kết nối"),
+    tile("Cộng đồng (Louvain)", `${fmtNum(p.community_size)} <small>thực thể</small>`,
+      `Lớn thứ ${fmtNum(p.community_rank)} trong ${fmtNum(p.community_count)} cộng đồng`,
+      "Cộng đồng do thuật toán Louvain chia, dựa trên mật độ quan hệ"),
+    tile("Phạm vi lan tỏa", `${fmtNum(reach)} <small>thực thể</small>`,
+      `chạm tới trong tối đa 2 bước`
+        + (p.clustering != null ? `<br>Tụ cụm ${fmtDec(p.clustering, 3)}: ${fmtNum(p.neighbour_links)} cặp bên liên hệ cũng nối trực tiếp với nhau` : ""),
+      "Số thực thể cách tối đa 2 bước; hệ số tụ cụm cục bộ của node"),
+    tile("Thành phần liên thông", p.in_largest_component ? "Lớn nhất" : `${fmtNum(p.component_size)} <small>thực thể</small>`,
+      p.in_largest_component
+        ? `Thuộc thành phần lớn nhất (${fmtNum(p.largest_component)} thực thể), nối được tới các tập đoàn lớn`
+        : `Một cụm tách riêng, không nối được tới thành phần lớn nhất (${fmtNum(p.largest_component)} thực thể)`,
+      "Thành phần liên thông: các node nối được với nhau qua chuỗi quan hệ"),
+  ];
+  return `<section class="card fade-in" id="sec-network"><div class="card-head"><h2>Vị trí trong mạng</h2>
+    <span class="muted">chỉ số phân tích mạng, tính trên toàn đồ thị ${fmtNum(p.node_count)} thực thể</span></div>
+    <div class="np-grid">${tiles.join("")}</div>
+    ${members ? `<div class="np-community"><span class="muted small">Cùng cộng đồng:</span> ${members}
+      <a class="btn" href="#/mang?c=${encodeURIComponent(p.community)}">Xem cộng đồng trên bản đồ mạng →</a></div>` : ""}
+  </section>`;
+}
+
+// ------------------------------------------------------------------ highlights: sectors around the entity, ties outside its circle
+const ROLE_TEXT = { ecosystem: "thuộc hệ sinh thái", parent: "cổ đông / công ty mẹ", partner: "đối tác" };
+
+function highlightsHtml(data) {
+  const hl = data.highlights;
+  if (!hl) return "";
+  const n = data.node;
+  const name = esc(n.name);
+  const groups = hl.sectors.sectors;
+  const named = groups.filter((g) => g.key !== "khac");
+  const other = groups.find((g) => g.key === "khac");
+  const max = Math.max(1, ...named.map((g) => g.members.length));
+  const chip = (m) => `<a class="chip hl-${m.role}" href="${entityHref(m.node_id)}" data-id="${esc(m.node_id)}" title="${esc(ROLE_TEXT[m.role])}">${esc(truncate(m.name, 30))}</a>`;
+  const row = (g) => `<div class="hl-row"><div class="hl-head"><span class="hl-label">${esc(g.label)}</span><span class="num muted small">${fmtNum(g.members.length)}</span></div>
+    <div class="hl-track"><div class="hl-fill" style="width:${(g.members.length / max) * 100}%"></div></div>
+    <div class="hl-chips">${g.members.map(chip).join("")}</div></div>`;
+  const top = named[0];
+  const lead = named.length
+    ? `${name} gắn với <b>${fmtNum(hl.sectors.companies)}</b> doanh nghiệp, trải trên <b>${fmtNum(named.length)}</b> mảng; đông nhất là <b>${esc(top.label)}</b> (${fmtNum(top.members.length)}).`
+    : "";
+  const sectorsBlock = named.length ? `<h3 class="hl-h3">${n.entity_type === "PERSON" ? "Các mảng có mặt" : `Các mảng xoay quanh ${name}`}</h3>
+    <p class="small" style="margin:0 0 12px">${lead}</p>
+    <div class="hl-legend small muted"><span><i class="hl-dot ecosystem"></i>Thuộc hệ sinh thái</span><span><i class="hl-dot parent"></i>Cổ đông / công ty mẹ</span><span><i class="hl-dot partner"></i>Đối tác</span></div>
+    <div class="hl-grid">${named.map(row).join("")}</div>
+    ${other ? `<details class="hl-other"><summary class="small muted">${fmtNum(other.members.length)} doanh nghiệp chưa xếp được mảng</summary><div class="hl-chips">${other.members.map(chip).join("")}</div></details>` : ""}` : "";
+
+  const card = (o) => {
+    const facts = [
+      o.common === 0 ? "Không có bên liên hệ chung" : `${fmtNum(o.common)} bên liên hệ chung`,
+      o.span == null ? "Bỏ quan hệ này: hai bên không còn đường nối" : `Bỏ quan hệ này: phải đi vòng ${fmtNum(o.span)} bước`,
+      `Mở thêm ${fmtNum(o.gained)} thực thể trong ${3} bước`,
+      ...(o.other_world ? ["Thuộc cụm khác của mạng"] : []),
+    ];
+    const via = o.via.length ? `<div class="hl-via small"><span class="muted">Qua ${esc(truncate(o.name, 30))} nối tới:</span> ${o.via.slice(0, 4).map((v) =>
+      `<a class="chip" href="${entityHref(v.node_id)}" data-id="${esc(v.node_id)}">${esc(truncate(v.name, 26))}</a>`).join("")}</div>` : "";
+    const e = o.edges[0];
+    const ev = e?.evidence?.[0];
+    const quote = ev ? `<blockquote class="quote fam-${familyOf(e.predicate)}"><p>${esc(truncate(ev.evidence_text, 220))}</p>
+      <footer><span>${esc(publisherName(ev.publisher))}</span>${ev.date ? `<span>${esc(fmtDate(ev.date))}</span>` : ""}
+      <a href="${esc(ev.source_url)}" target="_blank" rel="noopener">Đọc bài gốc ↗</a></footer></blockquote>` : "";
+    const target = o.via[0];
+    return `<article class="hl-card">
+      <div class="hl-card-head">${typeIcon(o.entity_type)}<a class="hl-name" href="${entityHref(o.node_id)}" data-id="${esc(o.node_id)}">${esc(truncate(o.name, 40))}</a>
+        <span class="badge plain">${esc(ROLE_TEXT[o.role])}</span></div>
+      ${o.edges.map((x) => `<div class="small">${sentence(x, { html: true, link })}</div>`).join("")}
+      <ul class="hl-facts small">${facts.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
+      ${via}${quote}
+      ${target ? `<a class="btn" href="#/quan-he?a=${encodeURIComponent(n.node_id)}&b=${encodeURIComponent(target.node_id)}">Đường đi tới ${esc(truncate(target.name, 24))} →</a>` : ""}
+    </article>`;
+  };
+  const outreachBlock = hl.outreach.length ? `<h3 class="hl-h3" style="margin-top:22px">Quan hệ vượt ra ngoài vòng quen thuộc</h3>
+    <p class="small muted" style="margin:0 0 12px">Đối tác không có bên liên hệ chung với ${name} hoặc nằm ở cụm khác của mạng doanh nghiệp, xếp theo mức mở rộng
+      tầm với: bỏ quan hệ thì hai bên cách nhau bao xa, có thêm bao nhiêu thực thể trong tầm 3 bước (cầu nối cục bộ, Granovetter 1973).
+      Chỉ dùng quan hệ được xác nhận chéo hoặc trích bằng luật.</p>
+    <div class="hl-cards">${hl.outreach.map(card).join("")}</div>` : "";
+  if (!sectorsBlock && !outreachBlock) return "";
+  return `<section class="card fade-in" id="sec-highlights"><div class="card-head"><h2>Điểm nhấn quan hệ</h2>
+    <span class="muted">suy từ cấu trúc mạng và câu báo</span></div><div class="hl-body">${sectorsBlock}${outreachBlock}</div></section>`;
+}
+
 // ------------------------------------------------------------------ page
 function skeleton() {
   return h(`<div class="container"><div class="crumbs"><span class="skel" style="width:160px;height:12px"></span></div>
@@ -245,7 +349,9 @@ function kpisHtml(data) {
   return `<div class="kpis fade-in">
     <div class="kpi"><b class="num">${fmtNum(data.total)}</b><span>quan hệ</span></div>
     <div class="kpi"><b class="num">${fmtNum(n.articles)}</b><span>bài báo nhắc tới</span></div>
-    <div class="kpi" title="Xếp theo PageRank: mức được các thực thể quan trọng khác liên kết tới"><b class="num">#${fmtNum(n.pagerank_rank)}</b><span>hạng ảnh hưởng / ${fmtNum(n.node_count)}</span></div>
+    ${person && data.network
+      ? `<div class="kpi" title="Xếp theo số quan hệ (bậc). Cá nhân chủ yếu có quan hệ đi ra nên PageRank không phản ánh đúng mức kết nối"><b class="num">#${fmtNum(data.network.degree_rank)}</b><span>hạng kết nối / ${fmtNum(n.node_count)}</span></div>`
+      : `<div class="kpi" title="Xếp theo PageRank: mức được các thực thể quan trọng khác liên kết tới"><b class="num">#${fmtNum(n.pagerank_rank)}</b><span>hạng ảnh hưởng / ${fmtNum(n.node_count)}</span></div>`}
     <div class="kpi fam fam-lead"><b class="num">${fmtNum(count("lead"))}</b><span>${person ? "chức vụ" : "lãnh đạo"}</span></div>
     <div class="kpi fam fam-own"><b class="num">${fmtNum(count("own"))}</b><span>sở hữu vốn</span></div>
     <div class="kpi fam fam-legal"><b class="num">${fmtNum(count("legal"))}</b><span>pháp lý</span></div>
@@ -347,7 +453,7 @@ export async function mount(main, params) {
       : `<p class="ev-empty">Chưa có quan hệ.</p>`;
     const sections = sectionsFor(data);
     const more = data.total > data.shown ? `<p class="muted small">Đang hiện ${fmtNum(data.shown)} quan hệ được nhắc nhiều nhất trên tổng ${fmtNum(data.total)}.</p>` : "";
-    $("#sections", root).innerHTML = sections.map((s) => tableHtml(s, data.node.name)).join("") + bondTableHtml(data) + timelineHtml(data) + more;
+    $("#sections", root).innerHTML = networkHtml(data) + highlightsHtml(data) + sections.map((s) => tableHtml(s, data.node.name)).join("") + bondTableHtml(data) + timelineHtml(data) + more;
   }
 
   function wireLegend() {

@@ -1,0 +1,16 @@
+# Handwritten person merges (display graph only, applied by vckg.kg.person_merge on a COPY of a snapshot).
+# provider: handwritten_person_merge, written 2026-12-09 after reading the evidence sentences of each node.
+# Each entry names the node that stays and the node ids folded into it, with the reason. Node ids are exact,
+# so an entry only ever touches the nodes it names; an id missing from the snapshot is reported, never guessed.
+provider: handwritten_person_merge
+merges:
+  - keep: "person:pham-nhat-quan-anh@art:c81857dc372f7f56"
+    merge:
+      - id: "person:quan-anh@art:098b20735e5e73bc"
+        reason: "Short form 'ông Quân Anh' in an article titled 'Chân dung tân Tổng giám đốc VinFast toàn cầu Phạm Nhật Quân Anh'; same posts (VinFast, VinMetal)."
+      - id: "person:pham-nhat-quan-anh-ohien@art:fc08cf0b2cbc52e0"
+        reason: "Name span glued to the next word ('Quân Anh ôhiện' = 'Quân Anh hiện'); same post (Chủ tịch VinFast)."
+  - keep: "person:joseph-raymond-gagnon@art:c56da210787a540b"
+    merge:
+      - id: "person:joseph-raymond-garnon@art:c56da210787a540b"
+        reason: "Misspelling in the same article ('Garnon' then 'Gagnon'); same post (thành viên HĐQT Vingroup)."

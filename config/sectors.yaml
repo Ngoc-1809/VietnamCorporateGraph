@@ -1,0 +1,81 @@
+# Sector keywords for the "Các mảng" panel of an entity page (display only; never a source of edges or a fact
+# about a company). Matching is on accent-folded words: `name` keywords are looked up in the company's own name and
+# aliases (weight 3), `text` keywords in the news sentences that link it to the entity being viewed (weight 1;
+# a company found only through sentences needs at least 2 hits and a clear lead over the next sector).
+# Banks are always "tai_chinh". Finance has no sentence keywords: "ngân hàng", "chứng khoán" occur in almost every
+# business article. When two sectors tie on name keywords, the one listed first wins (finance before technology:
+# "Samsung Vietnam Securities" is a fund manager). A company with no hit stays under "Khác".
+sectors:
+  da_nganh:
+    label: Tập đoàn đa ngành
+    name: [vingroup, sovico, geleximco, bitexco, sun group, t t group, tap doan t t, brg, thaco, truong hai, tan a dai thanh,
+           masan group, hoa phat group]
+    text: []
+  tai_chinh:
+    label: Tài chính & bảo hiểm
+    name: [bank, ngan hang, life, bao hiem, chung khoan, securities, capital, finance, financial, fund, quy dau tu,
+           quan ly quy, investments limited, tai chinh, insurance,
+           prudential, manulife, aia, sun life, bao viet, dai ichi, techcombank, vietcombank, vietinbank, bidv]
+    text: []
+  bat_dong_san:
+    label: Bất động sản
+    name: [homes, land, bat dong san, do thi, nha o, realty, property, properties, can gio, city, dia oc]
+    text: [bat dong san, khu do thi, du an do thi, nha o, can ho, dat nen, khu nghi duong]
+  o_to:
+    label: Ô tô & xe điện
+    name: [vinfast, vfs, auto, o to, oto, motors, motor, xanh sm, green sm, gsm, xe]
+    text: [o to, xe dien, xe may dien, hang xe, xe buyt dien, taxi dien]
+  nang_luong:
+    label: Năng lượng
+    name: [energy, energo, power, dien luc, solar, green, nang luong, thuy dien, nhiet dien, dien gio, dien mat troi,
+           petro, dau khi, xang dau, gas, pin]
+    text: [nang luong, dien gio, dien mat troi, dien khi, nhien lieu, tram sac, nhiet dien, thuy dien, san xuat dien, lng,
+           xang dau]
+  cong_nghiep:
+    label: Thép & công nghiệp
+    name: [metal, thep, steel, vung ang, pomina, che tao, co khi, khu cong nghiep, dien co, cap dien, bien the]
+    text: [thep, luyen kim, quang sat, kim loai, khu cong nghiep, che tao]
+  xay_dung:
+    label: Xây dựng & vật liệu
+    name: [xay dung, construction, cons, coteccons, ricons, vat lieu, xi mang, viglacera, licogi, nhua, facade, foundations]
+    text: [xay dung, thi cong, tong thau, xi mang, vat lieu xay dung]
+  duong_sat:
+    label: Đường sắt & hạ tầng
+    name: [speed, rail, railway, metro, duong sat, mobility, alstom, cao toc, ha tang, infra]
+    text: [duong sat, toc do cao, metro, doan tau, tau dien, cao toc, ha tang giao thong]
+  cang_logistics:
+    label: Cảng biển & logistics
+    name: [cang, port, logistics, van tai, hang hai, container, shipping, vinaship, hai an, gemadept, gmd, hah]
+    text: [cang bien, van tai bien, logistics, container, tau bien]
+  hang_khong:
+    label: Hàng không
+    name: [hang khong, airlines, airline, airways, vietjet, vietnam airlines, boeing, airbus]
+    text: [hang khong, may bay, duong bay, chuyen bay]
+  cong_nghe:
+    label: Công nghệ, AI & vũ trụ
+    name: [ai, brain, robot, robotics, dynamics, tech, technology, it, intel, software, space, spacex, systemes, smart,
+           data, chip, semiconductor, motion, cong nghe, nvidia, cloud, fpt, cmc, xiaomi, samsung]
+    text: [tri tue nhan tao, robot, cong nghe, phan mem, chuyen doi so, ve tinh, vu tru, ban dan, chip, du lieu]
+  vien_thong:
+    label: Viễn thông & truyền thông
+    name: [telecom, vien thong, mobifone, viettel, vnpt, media, buu chinh, buu dien, truyen thong]
+    text: [vien thong, truyen thong, mang di dong]
+  tieu_dung:
+    label: Hàng tiêu dùng & thực phẩm
+    name: [consumer, food, foods, sua, bia, beer, beverage, banh keo, thuc pham, nutri, meat, kido, dinh duong, vinamilk,
+           vnm, sabeco, habeco, nuoc giai khat, tieu dung]
+    text: [thuc pham, do uong, hang tieu dung, sua, bia, banh keo, chan nuoi]
+  nong_nghiep:
+    label: Nông nghiệp & thủy sản
+    name: [nong nghiep, agri, agris, thuy san, loc troi, cao su, phan bon, mia duong, hoang anh gia lai, hagl]
+    text: [nong nghiep, thuy san, lua gao, cao su, phan bon, trang trai]
+  du_lich_ban_le:
+    label: Du lịch, bán lẻ & thương mại
+    name: [pearl, resort, hotel, khach san, retail, mall, trien lam, hoi cho, du lich, shopee, dksh, dien may, the gioi di dong,
+           thuong mai, vang bac, da quy, doji, pnj]
+    text: [du lich, nghi duong, khach san, ban le, trung tam thuong mai, thuong mai dien tu, hoi cho, trien lam,
+           vui choi giai tri, chuoi cua hang]
+  y_te_giao_duc:
+    label: Y tế & giáo dục
+    name: [surgical, health, hospital, benh vien, duoc, pharma, school, university, edu, giao duc, y te]
+    text: [y te, benh vien, phau thuat, duoc pham, giao duc, truong hoc, dai hoc]

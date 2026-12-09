@@ -91,6 +91,15 @@ def test_entity_tear_sheet_orients_relations_from_the_centre(client):
     assert client.get("/api/site/entity/nobody").status_code == 404
 
 
+def test_entity_carries_its_position_in_the_network(client):
+    position = client.get("/api/site/entity/pvgas").json()["network"]
+    assert position["neighbours"] == 3 and position["two_hop"] == 0    # Hội, Tiến, PVN; nothing further away
+    assert position["neighbour_links"] == 1 and position["clustering"] == pytest.approx(1 / 3, abs=1e-4)   # Tiến - PVN
+    assert position["pagerank_rank"] == 1 and position["degree_rank"] == 1
+    assert position["community_size"] == len(NODES) and position["in_largest_component"]
+    assert "pvgas" not in {m["node_id"] for m in position["community_members"]}
+
+
 def test_edges_keep_request_order_and_carry_dated_evidence(client):
     rows = client.get("/api/site/edges", params=[("uids", "e4"), ("uids", "e1"), ("uids", "missing")]).json()
     assert [r["edge_uid"] for r in rows] == ["e4", "e1"]
@@ -102,6 +111,11 @@ def test_network_overview_works_without_precomputed_statistics(client):
     assert data["communities"][0]["nodes"] == len(NODES)
     assert sum(p["n"] for p in data["predicates"]) == len(EDGES)
     assert data["stats"]["small_world"] is None
+    metrics = data["metrics"]   # computed from the snapshot itself, no precomputed file needed
+    assert metrics["nodes"] == len(NODES) and metrics["edges"] == len(EDGES) and metrics["largest"] == 4
+    assert metrics["components"] == 2 and metrics["small_world"]["mean_path"] > 0
+    assert [x["node_id"] for x in data["rankings"]["authorities"]] == ["ubck"]
+    assert {x["node_id"] for x in data["rankings"]["people"]} == {"hoi", "tien"}
 
 
 def test_a_superseded_seat_names_its_successor(client, tmp_path):

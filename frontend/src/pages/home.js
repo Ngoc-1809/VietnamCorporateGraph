@@ -1,7 +1,8 @@
 // Home: events tape, search hero with a live structure diagram, facts in words, directory by sector, pair lookup.
 import { api, prefetchEntity } from "../api.js";
 import { StructureDiagram } from "../diagram.js";
-import { FAMILIES, esc, entityHref, familyOf, fmtDate, fmtNum, publisherName, reducedMotion, typeIcon, TYPE_LABEL } from "../format.js";
+import { FAMILIES, esc, entityHref, familyOf, fmtDate, fmtNum, publisherName, reducedMotion, sentence, truncate, typeIcon,
+  TYPE_LABEL } from "../format.js";
 import { $, $$, errorBlock, h, headlineText, progressDone, progressStart, searchBox } from "../ui.js";
 
 const svgIcon = (d) => `<svg class="fact-icon" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
@@ -51,6 +52,27 @@ function card(item) {
     <div class="headline">${esc(headlineText(item))}</div>
     <div class="foot"><span>${item.ticker ? `<span class="ticker">${esc(item.ticker)}</span>` : esc(TYPE_LABEL[item.entity_type] || "")}</span>
       <span>${fmtNum(item.degree)} quan hệ</span></div></a>`;
+}
+
+function showcaseCard(item) {
+  const link = (id, name) => `<a href="${entityHref(id)}" data-id="${esc(id)}">${esc(name)}</a>`;
+  const c = item.center;
+  const e = item.edges[0];
+  const ev = e?.evidence?.[0];
+  const facts = [
+    "không có bên liên hệ chung",
+    item.span == null ? "bỏ quan hệ này thì hai bên không còn đường nối" : `bỏ quan hệ này phải đi vòng ${fmtNum(item.span)} bước`,
+    `mở thêm ${fmtNum(item.gained)} thực thể trong 3 bước`,
+  ];
+  return `<article class="card sc-card fade-in">
+    <div class="sc-pair">${typeIcon(c.entity_type)}${link(c.node_id, truncate(c.name, 24))}<span class="sc-x" aria-hidden="true">⟷</span>${typeIcon(item.entity_type)}${link(item.node_id, truncate(item.name, 24))}</div>
+    ${e ? `<div class="small muted">${sentence(e)}</div>` : ""}
+    <p class="small sc-facts">${esc(facts.join(" · "))}</p>
+    <div class="sc-via small"><span class="muted">Qua ${esc(truncate(item.name, 24))} nối tới:</span> ${item.via.slice(0, 3).map((v) => `<a class="chip" href="${entityHref(v.node_id)}" data-id="${esc(v.node_id)}">${esc(truncate(v.name, 24))}</a>`).join("")}</div>
+    ${ev ? `<blockquote class="quote fam-${familyOf(e.predicate)}"><p>${esc(truncate(ev.evidence_text, 150))}</p>
+      <footer><span>${esc(publisherName(ev.publisher))}</span>${ev.date ? `<span>${esc(fmtDate(ev.date))}</span>` : ""}<a href="${esc(ev.source_url)}" target="_blank" rel="noopener">Bài gốc ↗</a></footer></blockquote>` : ""}
+    <a class="sc-open" href="${entityHref(c.node_id)}" data-id="${esc(c.node_id)}">Xem phân tích ${esc(truncate(c.name, 26))} →</a>
+  </article>`;
 }
 
 function skeleton() {
@@ -111,6 +133,12 @@ export async function mount(main) {
           <span>${fmtNum(t.articles)} bài từ ${t.publishers.filter((p) => p.articles > 10).map((p) => publisherName(p.publisher)).join(" và ")}</span></div></div>
       </div>
     </div>
+    ${(data.showcase || []).length ? `<section class="section"><div class="container">
+      <div class="section-head"><div><h2>Mối nối đáng chú ý của các doanh nghiệp lớn</h2>
+        <p>Với mỗi doanh nghiệp có PageRank cao, quan hệ hợp tác vươn xa nhất ra ngoài vòng quen thuộc của nó: hai bên không có đối tác chung,
+          bỏ quan hệ đi thì cách nhau rất xa, và qua đó chạm tới cả một nhóm thực thể mới (cầu nối cục bộ).</p></div></div>
+      <div class="sc-grid">${data.showcase.map(showcaseCard).join("")}</div>
+    </div></section>` : ""}
     <section class="section"><div class="container">
       <div class="section-head"><div><h2>Danh bạ theo lĩnh vực</h2>
         <p>Những thực thể có nhiều quan hệ nhất trong từng nhóm. Dòng mô tả là quan hệ được nhiều bài báo nhắc nhất.</p></div></div>

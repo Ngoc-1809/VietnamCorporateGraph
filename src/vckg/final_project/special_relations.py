@@ -332,8 +332,14 @@ FINDERS = {"bridge": bridges, "interlock": interlocks, "multiplex": multiplex, "
 
 
 @lru_cache(maxsize=4)
+def cached_context(path: str, mtime: float, include_llm: bool = False) -> Context:
+    """The business network and its worlds for one snapshot file (shared with the entity highlights)."""
+    return build_context(SnapshotGraph(Path(path)), include_llm, node_aliases(Path(path)))
+
+
+@lru_cache(maxsize=4)
 def _all(path: str, mtime: float, include_llm: bool) -> dict:
-    ctx = build_context(SnapshotGraph(Path(path)), include_llm, node_aliases(Path(path)))
+    ctx = cached_context(path, mtime, include_llm)
     found = {kind: finder(ctx) for kind, finder in FINDERS.items()}
     found["network"] = {"nodes": ctx.net.number_of_nodes(), "pairs": ctx.net.number_of_edges(),
                         "worlds": len(ctx.world_size), "worlds_with_8_or_more": sum(s >= MIN_WORLD for s in ctx.world_size.values())}

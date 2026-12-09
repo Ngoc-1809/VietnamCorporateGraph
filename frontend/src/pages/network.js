@@ -6,7 +6,7 @@ import forceAtlas2 from "graphology-layout-forceatlas2";
 import Sigma, { DEFAULT_STYLES } from "sigma";
 import { layerFill, sdfCircle, sdfDiamond, sdfSquare } from "sigma/rendering";
 import { api, getJSON, prefetchEntity } from "../api.js";
-import { FAMILIES, FAMILY_ORDER, PREDICATES, esc, entityHref, familyOf, fmtDate, fmtNum, isAuthority, publisherName,
+import { FAMILIES, FAMILY_ORDER, PREDICATES, esc, entityHref, familyOf, fmtDate, fmtDec, fmtNum, isAuthority, publisherName,
   reducedMotion, sentence, truncate, TYPE_LABEL, urlDate } from "../format.js";
 import { $, $$, errorBlock, h, hideTip, progressDone, progressStart, showTip } from "../ui.js";
 
@@ -17,8 +17,56 @@ const SPECIAL = [
   { kind: "bridge", label: "Cầu nối", help: "Một quan hệ nối hai cụm khác nhau mà hai bên không có đối tác chung: bỏ nó đi thì hai bên cách nhau rất xa." },
   { kind: "interlock", label: "Người kết nối", help: "Một người giữ ghế ở các tổ chức thuộc những cụm vốn không liên hệ với nhau." },
   { kind: "multiplex", label: "Nhiều mặt", help: "Hai tổ chức gắn với nhau theo nhiều cách cùng lúc: sở hữu, tín dụng, hợp tác." },
-  { kind: "cycle", label: "Sở hữu vòng", help: "A sở hữu B, B (qua các bên khác) lại sở hữu A." },
+  // "Sở hữu vòng" (kind=cycle) is hidden: the few cycles found rest on misread or reversed edges.
 ];
+
+const RANKINGS = [
+  { key: "companies", label: "Doanh nghiệp", help: "Xếp theo PageRank: mức được các thực thể quan trọng khác trỏ tới (sở hữu, lãnh đạo, công ty con)." },
+  { key: "people", label: "Doanh nhân", help: "Xếp theo số quan hệ. Cá nhân chủ yếu có quan hệ đi ra (giữ chức, sở hữu) nên PageRank không phản ánh đúng mức kết nối." },
+  { key: "authorities", label: "Cơ quan", help: "Xếp theo PageRank. Cơ quan quản lý đứng cao vì một cơ quan xử phạt hoặc khởi tố rất nhiều công ty." },
+];
+
+function rankingList(items) {
+  return `<ol class="aside-list" style="counter-reset:none">${items.map((x, i) => `<li><span><span class="muted num" style="display:inline-block;width:22px">${i + 1}</span>
+    <a href="${entityHref(x.node_id)}" data-id="${esc(x.node_id)}">${esc(truncate(x.name, 40))}</a>${x.ticker ? ` <span class="ticker">${esc(x.ticker)}</span>` : ""}</span>
+    <span class="muted small num">${fmtNum(x.degree)} quan hệ</span></li>`).join("")}</ol>`;
+}
+
+function metricsHtml(m) {
+  if (!m) return "";
+  const sw = m.small_world;
+  const core = m.k_core;
+  const tile = (label, value, text) => `<div class="nm-tile"><div class="nm-label">${label}</div><div class="nm-value num">${value}</div><div class="nm-text">${text}</div></div>`;
+  const tiles = [
+    tile("Quy mô", `${fmtNum(m.nodes)} <small>thực thể</small>`,
+      `${fmtNum(m.edges)} quan hệ · ${fmtNum(m.components)} thành phần liên thông, lớn nhất ${fmtNum(m.largest)} thực thể (${fmtDec(100 * m.largest / m.nodes, 0)}%)`),
+  ];
+  if (sw) {
+    tiles.push(
+      tile("Khoảng cách trung bình", `${fmtDec(sw.mean_path, 1)} <small>bước</small>`,
+        `Mạng ngẫu nhiên cùng kích thước cần ${fmtDec(sw.random_mean_path, 1)} bước · ${fmtDec(100 * sw.within_6, 0)}% cặp thực thể nối được trong ≤ 6 bước`),
+      tile("Thế giới nhỏ", `S ≈ ${fmtDec(sw.s, 0)}`,
+        `Tỷ lệ tam giác gấp ${fmtDec(sw.clustering_ratio, 0)} lần mạng ngẫu nhiên, đường đi ngắn hơn; S &gt; 1 nên mạng có tính thế giới nhỏ (Humphries &amp; Gurney, 2008)`));
+  }
+  tiles.push(tile("Hạt nhân (k-core)", `k = ${fmtNum(core.max_core)}`,
+    `Lõi sâu nhất gồm ${fmtNum(core.counts[String(core.max_core)])} thực thể, mỗi bên nối với ít nhất ${fmtNum(core.max_core)} bên khác trong lõi`));
+  const hops = sw ? Object.entries(sw.hops).map(([d, p]) => [Number(d), p]).filter(([d]) => d <= 14) : [];
+  const maxP = Math.max(...hops.map(([, p]) => p), 0.01);
+  const chart = hops.length ? `<div class="nm-hops" role="img" aria-label="Tỷ lệ cặp thực thể theo số bước ngắn nhất">
+    ${hops.map(([d, p]) => `<div class="nm-col${d <= 6 ? " in6" : ""}" title="${d} bước: ${fmtDec(100 * p, 1)}% cặp"><div class="nm-bar" style="height:${(p / maxP) * 100}%"></div><span>${d}</span></div>`).join("")}
+  </div><p class="small muted" style="margin-top:6px">Tỷ lệ cặp thực thể theo số bước ngắn nhất (tô đậm: trong 6 bước). Tính trên thành phần liên thông lớn nhất, lấy mẫu ${fmtNum(sw.sources)} điểm xuất phát. Mạng ngẫu nhiên: trung bình ${fmtNum(sw.trials)} lần tạo cho khoảng cách, ${fmtNum(sw.clustering_trials || sw.trials)} lần cho tỷ lệ tam giác.</p>` : "";
+  const members = core.members.map((x) => `<a class="chip" href="${entityHref(x.node_id)}" data-id="${esc(x.node_id)}">${esc(truncate(x.name, 34))}</a>`).join("");
+  const dist = Object.entries(core.counts).map(([k, n]) => `k = ${k}: ${fmtNum(n)}`).join(" · ");
+  return `<section class="section" style="padding-top:8px"><div class="section-head"><div><h2>Chỉ số mạng</h2>
+      <p>Đồ thị được so với mạng ngẫu nhiên có cùng số thực thể và số quan hệ để kiểm tra tính thế giới nhỏ; k-core tìm phần lõi kết nối dày nhất.</p></div></div>
+    <div class="card nm-grid">${tiles.join("")}</div>
+    <div class="two-col wide-left" style="margin-top:18px">
+      <div><h3 class="nm-h3">Hai thực thể cách nhau bao nhiêu bước?</h3>${chart}</div>
+      <div><h3 class="nm-h3">Hạt nhân của mạng (k = ${fmtNum(core.max_core)})</h3>
+        <div class="nm-core">${members}</div>
+        <p class="small muted" style="margin-top:8px">Số thực thể theo lõi: ${dist}.</p></div>
+    </div></section>`;
+}
 
 function specialCard(item) {
   const link = (id, name) => `<a href="${entityHref(id)}" data-id="${esc(id)}">${esc(name)}</a>`;
@@ -203,13 +251,12 @@ export async function mount(main, params) {
   const body = $("#net-body", root);
   const families = {};
   for (const p of data.predicates) families[familyOf(p.predicate)] = (families[familyOf(p.predicate)] || 0) + p.n;
-  body.innerHTML = `<section class="section" style="padding-top:8px"><div class="two-col" style="grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:28px">
+  const rankings = data.rankings || { companies: data.hubs.slice(0, 10) };
+  body.innerHTML = `${metricsHtml(data.metrics)}<section class="section" style="padding-top:8px"><div class="two-col wide-left">
       <div><div class="section-head"><div><h2>Các loại quan hệ</h2><p>Số quan hệ theo từng loại, nhóm theo màu.</p></div></div>${predicateBars(data.predicates)}</div>
-      <div><div class="section-head"><div><h2>Kết nối nhiều nhất</h2><p>Xếp theo mức được các thực thể quan trọng khác liên kết tới (PageRank).</p></div></div>
-        <ol class="aside-list" style="counter-reset:none">${data.hubs.slice(0, 10).map((x, i) => `<li><span><span class="muted num" style="display:inline-block;width:22px">${i + 1}</span>
-          <a href="${entityHref(x.node_id)}" data-id="${esc(x.node_id)}">${esc(truncate(x.name, 40))}</a>${x.ticker ? ` <span class="ticker">${esc(x.ticker)}</span>` : ""}</span>
-          <span class="muted small num">${fmtNum(x.degree)} quan hệ</span></li>`).join("")}</ol>
-        <p class="small muted" style="margin-top:8px">Cơ quan quản lý đứng đầu vì một cơ quan xử phạt rất nhiều công ty.</p></div>
+      <div><div class="section-head"><div><h2>Xếp hạng ảnh hưởng</h2><p id="rank-help"></p></div></div>
+        <div class="tabs" role="tablist" id="rank-tabs">${RANKINGS.filter((r) => rankings[r.key]).map((r, i) => `<button class="tab" role="tab" data-key="${r.key}" aria-selected="${i === 0}">${esc(r.label)}</button>`).join("")}</div>
+        <div id="rank-list"></div></div>
     </div></section>
     <section class="section"><div class="section-head"><div><h2>Các nhóm trong mạng</h2>
       <p>Thuật toán phát hiện cộng đồng chia mạng thành những nhóm quan hệ dày đặc với nhau hơn với bên ngoài, thường là một tập đoàn cùng
@@ -234,6 +281,14 @@ export async function mount(main, params) {
       <div class="special-grid" id="special-list"></div>
     </section>`;
   root.addEventListener("mouseover", (e) => { const el = e.target.closest("a[data-id]"); if (el) prefetchEntity(el.dataset.id); });
+  function showRanking(key) {
+    const spec = RANKINGS.find((r) => r.key === key) || RANKINGS[0];
+    $$("#rank-tabs .tab", root).forEach((b) => b.setAttribute("aria-selected", String(b.dataset.key === spec.key)));
+    $("#rank-help", root).textContent = spec.help;
+    $("#rank-list", root).innerHTML = rankingList(rankings[spec.key] || []);
+  }
+  $$("#rank-tabs .tab", root).forEach((b) => b.addEventListener("click", () => showRanking(b.dataset.key)));
+  showRanking("companies");
   const view = new CommunityView($("#sigma", root), $("#net-status", root));
   let seq = 0;
   async function open(id, { scroll = true } = {}) {
@@ -274,7 +329,7 @@ export async function mount(main, params) {
     } catch (error) { list.innerHTML = `<p class="muted">Không tải được: ${esc(error.message)}</p>`; }
   }
   $$("#special-tabs .tab", root).forEach((b) => b.addEventListener("click", () => showSpecial(b.dataset.kind)));
-  showSpecial(params.special || "bridge");
+  showSpecial(SPECIAL.some((k) => k.kind === params.special) ? params.special : "bridge");
   if (params.special) setTimeout(() => $("#special", root).scrollIntoView({ behavior: "smooth" }), 300);
 
   const initial = params.c != null ? Number(params.c) : (data.communities.find((c) => !isAuthority(c.members[0]?.entity_type)) || data.communities[0])?.community;

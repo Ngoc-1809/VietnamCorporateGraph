@@ -304,6 +304,66 @@ def _date(value: str) -> str:
     return "" if value.startswith("2002-01-01") else value
 
 
+def collapse(db: sqlite3.Connection, nodes: dict[str, dict], edges: list[dict], canon: dict[str, str],
+             types: dict[str, tuple[set[str], set[str]]], edge_log: str) -> tuple[list, list, list, int]:
+    """Move every edge onto the canonical ids in ``canon`` (node -> canonical node; nodes not in it stay), combine edges
+    that now share a triple (evidence kept, tier and status recomputed), drop self-loops and edges that no longer fit
+    the relation schema, record each edge action in ``edge_log``, fold merged names into the aliases of the canonical
+    node and delete merged and orphaned nodes. Returns (combined pairs, dropped loops, dropped type mismatches, orphans)."""
+    canon = {n: canon.get(n, n) for n in nodes}
+    moved = {n: t for n, t in canon.items() if n != t}
+    evidence = defaultdict(list)
+    for r in db.execute("SELECT evidence_id, edge_uid, article_id, published_at, factual_status FROM evidence"):
+        evidence[r["edge_uid"]].append(dict(r))
+    groups = defaultdict(list)
+    dropped_loops, dropped_types = [], []
+    for e in edges:
+        s, o = canon[e["subject_id"]], canon[e["object_id"]]
+        if s == o:
+            dropped_loops.append(e["edge_uid"])
+            continue
+        if not fits_schema(e["predicate"], nodes[s]["entity_type"], nodes[o]["entity_type"], types):
+            dropped_types.append(e["edge_uid"])
+            continue
+        groups[(s, e["predicate"], o)].append(e)
+    updates, combine = [], []
+    for (s, _p, o), group in groups.items():
+        group.sort(key=lambda e: (TIER_ORDER.index(e["support_tier"]) if e["support_tier"] in TIER_ORDER else 9, e["edge_uid"]))
+        keep = group[0]
+        rows = [ev for e in group for ev in evidence[e["edge_uid"]]]
+        articles = {r["article_id"] for r in rows}
+        tiers = [e["support_tier"] for e in group]
+        tier = "A_CORROBORATED" if len(articles) >= 2 and "DERIVED" not in tiers else keep["support_tier"]
+        status = latest_status([{"article_id": r["article_id"], "date": _date(r["published_at"]), "status": r["factual_status"]} for r in rows]) if len(group) > 1 else keep["factual_status"]
+        source = sorted({u for e in group for u in json.loads(e["source_edge_uids"] or "[]")} | {e["edge_uid"] for e in group[1:]})
+        updates.append((s, o, status, len(rows), len(articles), tier, json.dumps(sorted({r["factual_status"] for r in rows})),
+                        json.dumps(source), keep["edge_uid"]))
+        combine += [(keep["edge_uid"], e["edge_uid"]) for e in group[1:]]
+
+    db.executemany(f"INSERT INTO {edge_log} VALUES(?,?,?)", [(u, "SELF_LOOP_DROPPED", None) for u in dropped_loops] +
+                   [(u, "TYPE_MISMATCH_DROPPED", None) for u in dropped_types] +
+                   [(old, "COMBINED", new) for new, old in combine])
+    db.executemany("UPDATE evidence SET edge_uid=? WHERE edge_uid=?", combine)
+    dropped = [(u,) for u in dropped_loops + dropped_types]
+    db.executemany("DELETE FROM evidence WHERE edge_uid=?", dropped)
+    db.executemany("DELETE FROM edges WHERE edge_uid=?", dropped + [(old,) for _, old in combine])
+    db.executemany("UPDATE edges SET subject_id=?, object_id=?, factual_status=?, evidence_count=?, article_count=?, support_tier=?,"
+                   " factual_statuses=?, source_edge_uids=? WHERE edge_uid=?", updates)
+    changed = {e["edge_uid"] for e in edges if e["subject_id"] in moved or e["object_id"] in moved} | {new for new, _ in combine}
+    db.executemany("UPDATE edges SET merge_changed=1 WHERE edge_uid=?", [(u,) for u in changed])
+    alias_add = defaultdict(set)
+    for n, t in moved.items():
+        alias_add[t].add(nodes[n]["name"])
+    for t, names in alias_add.items():
+        current = node_aliases(nodes[t].get("aliases"))
+        merged = sorted(current | {fold(x) for x in names} - {fold(nodes[t]["name"])})
+        db.execute("UPDATE nodes SET aliases=? WHERE node_id=?", (json.dumps(merged, ensure_ascii=False), t))
+    db.executemany("DELETE FROM nodes WHERE node_id=?", [(n,) for n in moved])
+    # a node whose only edges were dropped above is no longer part of the graph
+    orphans = db.execute("DELETE FROM nodes WHERE node_id NOT IN (SELECT subject_id FROM edges UNION SELECT object_id FROM edges)").rowcount
+    return combine, dropped_loops, dropped_types, orphans
+
+
 def apply(snapshot: Path, registry: Path = REGISTRY, curated_path: Path = CURATED, relations_path: Path = RELATIONS) -> dict:
     target = snapshot / "derived" / "unified.sqlite"
     types = endpoint_types(relations_path)
@@ -339,59 +399,11 @@ def apply(snapshot: Path, registry: Path = REGISTRY, curated_path: Path = CURATE
             for n in (a, b):
                 rule_of.setdefault(n, (rule, detail))
 
-        evidence = defaultdict(list)
-        for r in db.execute("SELECT evidence_id, edge_uid, article_id, published_at, factual_status FROM evidence"):
-            evidence[r["edge_uid"]].append(dict(r))
-        groups = defaultdict(list)
-        dropped_loops, dropped_types = [], []
-        for e in edges:
-            s, o = canon[e["subject_id"]], canon[e["object_id"]]
-            if s == o:
-                dropped_loops.append(e["edge_uid"])
-                continue
-            if not fits_schema(e["predicate"], nodes[s]["entity_type"], nodes[o]["entity_type"], types):
-                dropped_types.append(e["edge_uid"])
-                continue
-            groups[(s, e["predicate"], o)].append(e)
-        updates, combine = [], []
-        for (s, p, o), group in groups.items():
-            group.sort(key=lambda e: (TIER_ORDER.index(e["support_tier"]) if e["support_tier"] in TIER_ORDER else 9, e["edge_uid"]))
-            keep = group[0]
-            rows = [ev for e in group for ev in evidence[e["edge_uid"]]]
-            articles = {r["article_id"] for r in rows}
-            tiers = [e["support_tier"] for e in group]
-            tier = "A_CORROBORATED" if len(articles) >= 2 and "DERIVED" not in tiers else keep["support_tier"]
-            status = latest_status([{"article_id": r["article_id"], "date": _date(r["published_at"]), "status": r["factual_status"]} for r in rows]) if len(group) > 1 else keep["factual_status"]
-            source = sorted({u for e in group for u in json.loads(e["source_edge_uids"] or "[]")} | {e["edge_uid"] for e in group[1:]})
-            updates.append((s, o, status, len(rows), len(articles), tier, json.dumps(sorted({r["factual_status"] for r in rows})),
-                            json.dumps(source), keep["edge_uid"]))
-            combine += [(keep["edge_uid"], e["edge_uid"]) for e in group[1:]]
-
         db.execute("CREATE TABLE merge_v2_log(original_id TEXT PRIMARY KEY, canonical_id TEXT NOT NULL, rule TEXT NOT NULL, detail TEXT)")
         db.executemany("INSERT INTO merge_v2_log VALUES(?,?,?,?)", [(n, t, *rule_of.get(n, ("", ""))) for n, t in moved.items()])
         db.execute("CREATE TABLE merge_v2_edge_log(edge_uid TEXT PRIMARY KEY, action TEXT NOT NULL, into_uid TEXT)")
-        db.executemany("INSERT INTO merge_v2_edge_log VALUES(?,?,?)", [(u, "SELF_LOOP_DROPPED", None) for u in dropped_loops] +
-                       [(u, "TYPE_MISMATCH_DROPPED", None) for u in dropped_types] +
-                       [(old, "COMBINED", new) for new, old in combine])
-        db.executemany("UPDATE evidence SET edge_uid=? WHERE edge_uid=?", combine)
-        dropped = [(u,) for u in dropped_loops + dropped_types]
-        db.executemany("DELETE FROM evidence WHERE edge_uid=?", dropped)
-        db.executemany("DELETE FROM edges WHERE edge_uid=?", dropped + [(old,) for _, old in combine])
-        db.executemany("UPDATE edges SET subject_id=?, object_id=?, factual_status=?, evidence_count=?, article_count=?, support_tier=?,"
-                       " factual_statuses=?, source_edge_uids=? WHERE edge_uid=?", updates)
         db.execute("ALTER TABLE edges ADD COLUMN merge_changed INTEGER NOT NULL DEFAULT 0")
-        changed = {e["edge_uid"] for e in edges if e["subject_id"] in moved or e["object_id"] in moved} | {new for new, _ in combine}
-        db.executemany("UPDATE edges SET merge_changed=1 WHERE edge_uid=?", [(u,) for u in changed])
-        alias_add = defaultdict(set)
-        for n, t in moved.items():
-            alias_add[t].add(nodes[n]["name"])
-        for t, names in alias_add.items():
-            current = node_aliases(nodes[t].get("aliases"))
-            merged = sorted(current | {fold(x) for x in names} - {fold(nodes[t]["name"])})
-            db.execute("UPDATE nodes SET aliases=? WHERE node_id=?", (json.dumps(merged, ensure_ascii=False), t))
-        db.executemany("DELETE FROM nodes WHERE node_id=?", [(n,) for n in moved])
-        # a node whose only edges were dropped above is no longer part of the graph
-        orphans = db.execute("DELETE FROM nodes WHERE node_id NOT IN (SELECT subject_id FROM edges UNION SELECT object_id FROM edges)").rowcount
+        combine, dropped_loops, dropped_types, orphans = collapse(db, nodes, edges, canon, types, "merge_v2_edge_log")
         stamp = datetime.now().astimezone().isoformat(timespec="seconds")
         db.executemany("INSERT OR REPLACE INTO gate_meta VALUES(?,?)", [("merge", VERSION), ("merge_at", stamp)])
         analysis = _network_metrics(db)
